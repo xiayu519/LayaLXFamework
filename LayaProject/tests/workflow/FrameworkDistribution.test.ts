@@ -247,6 +247,39 @@ describe("framework distribution", () => {
         expect(run("check", "--destination", destination)).toContain("Framework integrity OK");
     }, distributionTestTimeoutMs);
 
+    it("retires unchanged framework scripts while retaining local custom commands", () => {
+        const source = fixture("lx-framework-scripts-source-");
+        const destination = fixture("lx-framework-scripts-consumer-");
+        const manifestPath = join(source, "framework.manifest.json");
+        const packagePath = "LayaProject/package.json";
+        const manifest = { schemaVersion: 1, name: "LayaLXFamework", version: "1.0.0",
+            repository: "https://example.invalid/framework.git", managedPaths: ["framework.manifest.json"],
+            jsonContracts: { [packagePath]: { scripts: { retired: "node old.mjs", customized: "node original.mjs" } as Record<string, string> } } };
+        writeJson(manifestPath, manifest);
+        writeJson(join(source, packagePath), manifest.jsonContracts[packagePath]);
+        git(source, "init");
+        git(source, "config", "user.name", "Framework Test");
+        git(source, "config", "user.email", "framework-test@example.invalid");
+        git(source, "add", ".");
+        git(source, "commit", "-m", "publish scripts fixture");
+        git(source, "tag", "v1.0.0");
+        run("sync", "--source", source, "--destination", destination, "--ref", "v1.0.0");
+        writeJson(join(destination, packagePath), { scripts: {
+            retired: "node old.mjs", customized: "node game.mjs", game: "node play.mjs",
+        } });
+        manifest.version = "1.1.0";
+        manifest.jsonContracts[packagePath].scripts = { current: "node current.mjs" };
+        writeJson(manifestPath, manifest);
+        writeJson(join(source, packagePath), manifest.jsonContracts[packagePath]);
+        git(source, "add", ".");
+        git(source, "commit", "-m", "retire old scripts");
+        git(source, "tag", "v1.1.0");
+        run("sync", "--source", source, "--destination", destination, "--ref", "v1.1.0");
+        expect(JSON.parse(readFileSync(join(destination, packagePath), "utf8")).scripts).toEqual({
+            customized: "node game.mjs", game: "node play.mjs", current: "node current.mjs",
+        });
+    }, distributionTestTimeoutMs);
+
     it("removes GitHub workflows retired by a newer framework manifest", () => {
         const source = fixture("lx-framework-workflow-source-");
         const destination = fixture("lx-framework-workflow-consumer-");

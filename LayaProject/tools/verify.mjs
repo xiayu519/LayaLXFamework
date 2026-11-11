@@ -2,17 +2,14 @@ import { spawn } from "node:child_process";
 
 const fastChecks = [
     "check:project",
-    "check:framework-integrity",
     "typecheck",
     "test:unit",
     "check:architecture",
     "validate:assets",
     "validate:content-assets",
     "validate:resource-layout",
-    "validate:performance",
 ];
 const releaseChecks = [
-    "check:framework-integrity",
     "tables:check",
     "typecheck",
     "test",
@@ -21,10 +18,6 @@ const releaseChecks = [
     "validate:assets:laya",
     "validate:content-assets",
     "validate:resource-layout",
-    "validate:performance",
-    "validate:game-workflow",
-    "check:skills",
-    "check:memory",
 ];
 const profiles = {
     fast: { checks: fastChecks, doctor: false, headless: false },

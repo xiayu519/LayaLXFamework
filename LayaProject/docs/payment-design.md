@@ -117,7 +117,7 @@ protected override registerEvents(world: WorldScope): void {
 
 - `npm test -- tests/framework/PurchaseModule.test.ts tests/framework/PurchaseRecoveryStore.test.ts tests/game/logic/ApplicationComposition.test.ts --silent`：3 个文件、53 条测试通过；包含重复通知、pending/取消/失败、创建与拉起超时、确认失败重启恢复、账号切换、无本地记录补查、版本冲突与撤销、存储保护、启动失败回滚和根清理。
 - `npm run test:headless -- --suite targeted --probe tests/framework/purchase.browser.mjs`：真实 LayaAir 3.4.1 原地构建与 Windows Headless Chromium 通过；验证支付进行中退出 World、原生 GWidget owner 销毁、局部监听卸载、根模型继续更新、SDK 不发奖、重复确认防护、FOCUS/OPEN 恢复和根停机。
-- 源码及测试 typecheck、check:architecture、validate:assets、check:skills、framework:manifest 通过，相关文档本地链接和差异检查通过。架构检查保留原有 SceneFlow、SceneUI、UIRouter 文件长度提示，未新增依赖循环。
+- 源码及测试 typecheck、check:architecture、validate:assets、framework:manifest 通过，相关文档本地链接和差异检查通过。未新增依赖循环。
 - 本轮未修改 Loader、动态图集、循环列表或引用计数实现。专项探针验证新增根生命周期，不作为资源全套重新验收或长期内存无泄漏证明。
 
 测试渠道和订单服务仅存在于 tests，证明框架边界行为；未执行真实支付、服务器幂等发货、Sandbox、小游戏设备、Native 或 macOS 验收。

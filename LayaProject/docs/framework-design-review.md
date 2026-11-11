@@ -11,7 +11,7 @@
 | Lobby/Battle 各自重复调用三个注册方法 | 父类固定执行准备、事件、UI、场景、进入；子类只提供内容。每阶段检查取消，失败仍执行已登记清理 | [BaseWorld](../src/framework/application/world/BaseWorld.ts)、[阶段顺序及失败补偿测试](../tests/framework/BaseWorld.test.ts) |
 | 动态 UI 注册晚于 Scene，逆序清理等待慢加载，延后 Scene 失效 | World 退出开始时立即发起全部所属 Scene 的注销；后续清理等待同一个注销任务，不重复关闭 | [WorldScope](../src/framework/bootstrap/WorldScope.ts)、[真实资源探针](../tests/game/logic/ui-resources.browser.mjs) |
 | 公共 STOPPING 监听器抛异常，打断立即销毁 World 的步骤 | 保持原生事件派发，记录通知错误，继续销毁 World 和框架 owner，最终由 stop 的共享任务报告错误 | [lx](../src/framework/lx.ts)、[停机重入与异常测试](../tests/game/logic/ApplicationComposition.test.ts) |
-| 下游受管文件差异被强制拒绝 | 开发者选择上游分支或当前项目；本地差异只提示，lock 继续记录来源；同步覆盖已有修改前单独列明并确认 | [同步工具](../tools/framework-distribution.mjs)、[同步测试](../tests/workflow/FrameworkDistribution.test.ts) |
+| 下游受管文件差异被强制拒绝 | 当前项目直接开发；本地差异只提示，lock 继续记录来源；同步覆盖已有修改前单独列明并确认 | [同步工具](../tools/framework-distribution.mjs)、[同步测试](../tests/workflow/FrameworkDistribution.test.ts) |
 
 ## 父类与子类的职责
 
@@ -131,15 +131,11 @@ onRegister → registerEvents → registerUI → registerScenes → onEnter
 | 验证 | 结果 |
 | --- | --- |
 | `npm run verify:release` | 通过：47 个测试文件、523 条测试，源代码/测试类型、依赖边界、资源、配置、原地构建、发布包及全部内置浏览器探针通过 |
-| 受影响工作流测试 | FrameworkDistribution、GameCreation、GameProject、CodexWorkflow、EvaluationPolicy：5 个文件、49 条通过，亦包含在最终全量测试中 |
-| `npm run validate:game-workflow` | 游戏模板生成规则通过 |
-| 其余发行检查 | `doctor`、`tables:check`、`validate:assets:laya`、`check:memory` 等均随本次 verify:release 通过；专项复用其中完成的构建 |
+| 其余发行检查 | `doctor`、`tables:check`、`validate:assets:laya` 等均随本次 verify:release 通过；专项复用其中完成的构建 |
 | `npm run check:engine-source` | 固定 LayaAir 3.4.1 commit `f368b43098fe6bde7b961546114e71907c5f8a98` 的 31 个源码基线文件通过 |
 | 资源专项 | 复用最终构建运行 `test:browser -- --suite targeted --probe tests/game/logic/ui-resources.browser.mjs`，13 项通过，6 个列表周期、144 次刷新、3 次 World 图集共享回归 |
 | 内置完整探针与启动/World 专项 | 内置完整探针随发布验收通过，含 100 次 UI/Pool 循环；复用构建运行 `test:browser -- --suite targeted --probe tests/game/logic/startup-worlds.browser.mjs`，4 次 World 切换、原生事件、时间倍率、HTTP/WebSocket、启动失败重试及完整停机通过 |
 | 代码规范扫描 | 62 个文件的控制分支、类成员访问范围与 228 条实际注释检查通过；逐文件设计判断另见清单 |
-| 工作流静态与语义验证 | 27 个公共 Skill 随最终验收通过；下游位置选择及邻接反例共 6 个语义案例、下述实际执行证据沿用此前结果，相关决策规则未变 |
-| 工作流实际执行 | 独立代理读取最小下游夹具后，在写入前询问位置；选择当前项目后修改共享类型与调用方并通过检查，不重复确认；上游文件和来源 lock 保持原样 |
 
 本次真实引擎证据来自 Windows 上的 Headless Chromium/SwiftShader。上述计数和销毁断言支持所列路径没有观察到泄漏、误释放或重复减引用，不能证明任意业务、无限循环或长时间 JavaScript 堆行为。macOS、小游戏、Native、真实服务器/IAP、代表性音频/Spine 资产和长时堆快照未在本轮验证。
 
@@ -157,4 +153,4 @@ onRegister → registerEvents → registerUI → registerScenes → onEnter
 
 本次日志探针未设置 WX_DEVTOOLS_PACKAGE，微信格式化器返回 tested=false；该宿主的历史验证和性能采样仍以 [统一日志](logging.md) 中的独立记录为准。本次没有重新运行全量发布验收或资源专项，不扩大日志调整的验证结论。
 
-下游的具体选择、来源核对与同步覆盖规则以 [框架发行与下游同步](framework-distribution.md) 为准。
+可选的来源核对与同步覆盖规则以 [框架发行与下游同步](framework-distribution.md) 为准。

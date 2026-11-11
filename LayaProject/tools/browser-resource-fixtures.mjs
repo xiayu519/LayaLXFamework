@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+const hierarchyAttempts = new Map();
+
 /** 本地 HTTP 测试资源用于验证原生 Loader 的完成与取消，不替换其方法。 */
 export function handleResourceFixture(request, response, pathname) {
     if (!pathname.startsWith("/__lx_resource_")) return false;
@@ -7,7 +9,20 @@ export function handleResourceFixture(request, response, pathname) {
     const id = url.searchParams.get("case") ?? "default";
     const delayed = url.searchParams.get("slow") === "1";
     let data;
-    if (pathname === "/__lx_resource_prefab.lh") {
+    if (pathname === "/__lx_resource_hierarchy.lh") {
+        const level = url.searchParams.get("level") ?? "parent";
+        const failures = Number(url.searchParams.get("failures") ?? 1);
+        if (level === "leaf") {
+            const attempts = hierarchyAttempts.get(id) ?? 0;
+            hierarchyAttempts.set(id, attempts + 1);
+            // HTTP 正常但依赖内容不可用：原生 Loader 返回 null；达到指定失败次数后恢复。
+            data = attempts < failures ? null : { _$ver: 1, _$id: "leaf", _$type: "GWidget", name: "RecoveredLeaf" };
+        } else {
+            const next = level === "parent" ? "middle" : "leaf";
+            data = { _$ver: 1, _$id: level, _$type: "GWidget", name: level,
+                _$child: [{ _$id: `${level}_child`, _$prefab: `/__lx_resource_hierarchy.lh?case=${encodeURIComponent(id)}&level=${next}&failures=${failures}` }] };
+        }
+    } else if (pathname === "/__lx_resource_prefab.lh") {
         data = { _$ver: 1, _$id: "late_prefab", _$type: "GWidget", name: "LatePrefab", width: 48, height: 48 };
         if (url.searchParams.get("ui") === "1") {
             // 使用 IDE 发布的脚本 ID，保留其 UUID 压缩格式。

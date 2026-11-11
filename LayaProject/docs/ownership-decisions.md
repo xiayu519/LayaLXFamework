@@ -49,8 +49,8 @@ World 是普通 TS 对象。工厂在游戏组合根集中登记；子类只覆�
 
 ## 代码位置与验收
 
-游戏内全局、公用功能仍属于当前游戏。只有已证明稳定复用的引擎无关能力或通用适配才考虑框架；下游实施位置按根 AGENTS 已确认的选择处理。归属改变不意味着新增 Service、Context 或 Host。
+游戏内全局、公用功能仍属于当前游戏。只有已证明稳定复用的引擎无关能力或通用适配才考虑框架；当前项目可直接修改框架，不额外选择上游实施位置。归属改变不意味着新增 Service、Context 或 Host。
 
 验证依据实际影响选择：只读归属诊断不运行构建；归属说明只查差异与链接；修改 Skill 决策按工作流规则验证；TS 变化检查类型与相关行为，依赖变化加架构检查。World/Scene/UI 退出语义改变才补对应原生清理探针；仅监听、取消或命名调整不附带分辨率矩阵。相关输入未变的证据复用，不重复完整发布验收。
 
-具体 API 与清理顺序见 [World 生命周期](world-lifecycle-design.md)、[场景流程](scene-flow.md) 和 [UI 数据绑定](ui-data-binding.md)；验证选择见 [工作流规则](../.agents/skills/codex-workflow/references/workflow-rules.md#verification)。
+具体 API 与清理顺序见 [World 生命周期](world-lifecycle-design.md)、[场景流程](scene-flow.md) 和 [UI 数据绑定](ui-data-binding.md)；验证选择见 [工作流规则](../../Books/LXFamework-Codex-Workflow.md)。

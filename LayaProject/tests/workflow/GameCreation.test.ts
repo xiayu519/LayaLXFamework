@@ -31,10 +31,10 @@ describe("named game creation", () => {
         expect(output).toContain("'梦境江湖' -> src/game/dream-rivers");
         expect(agents).toContain("# 梦境江湖");
         expect(agents).toContain("Game ID: `dream-rivers`");
-        expect(agents).toContain("`src/game/logic/`");
+        expect(agents).toContain("LayaProject/src/game/logic/");
         expect(existsSync(join(gameRoot, "AGENTS.md.meta"))).toBe(true);
-        expect(existsSync(join(gameRoot, ".agents", "skills", "README.md"))).toBe(true);
-        expect(existsSync(join(gameRoot, ".codex", "memory", "INDEX.md"))).toBe(true);
+        expect(existsSync(join(gameRoot, ".agents"))).toBe(false);
+        expect(existsSync(join(gameRoot, ".codex"))).toBe(false);
     });
 
     it("never treats reserved logic or bootstrap directories as a game", () => {
@@ -57,8 +57,5 @@ function createFixture(): { project: string; script: string } {
     const script = join(project, "tools", "create-game.mjs");
     mkdirSync(dirname(script), { recursive: true });
     copyFileSync(resolve("tools/create-game.mjs"), script);
-    const policyPath = ".agents/skills/codex-workflow/evals/policy.json";
-    mkdirSync(dirname(join(project, policyPath)), { recursive: true });
-    copyFileSync(resolve(policyPath), join(project, policyPath));
     return { project, script };
 }

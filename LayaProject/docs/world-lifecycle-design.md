@@ -237,6 +237,5 @@ private onReturnLobby(): void {
 - `npm run check:engine-source`：31 项固定源码一致；Timer/Script/Socket 另与本机 sourcesContent 对照固定 commit 一致。
 - `npm run test:headless -- --suite network --probe tests/game/logic/startup-worlds.browser.mjs`：注册方法拆分与 lx.net 入口调整后的代码原地构建成功；HTTP 专项、Loading 启动与失败重试、4 次大厅/战斗切换、局部导航事件与公共源隔离、退出解绑与缓存 UI 销毁、原生 timer/Tween 清理、局部倍速与暂停均通过。
 - 同一探针直接调用 lx.net.connectByUrl/send，验证原生 WebSocket 文本/二进制回显、子 World 退出后连接继续存在、根停止后连接与消费者清理、再次初始化使用新 Socket；完整停机且无浏览器错误。
-- `npm run check:skills`：27 个公共 Skill 通过；`npm run check:memory`：22 条索引记录通过。上游同步限制的执行逻辑保持不变。
 
 上述引擎验证在 Windows Headless Chromium/SwiftShader 执行，范围是 network 与所列专项；未声明完整 Headless 全套通过，也未验证 macOS、小游戏、Native、真实后端或支付业务。

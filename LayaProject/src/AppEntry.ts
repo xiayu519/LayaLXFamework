@@ -1,5 +1,6 @@
 import { lx } from "./framework/lx";
 import { logger } from "./framework/application/diagnostics/Logger";
+import { installHierarchyDependencyValidation } from "./framework/infrastructure/content/HierarchyDependencyValidation";
 import { GameApplication, StartupScene } from "./game/bootstrap/GameStartup";
 
 /** 统筹启动和失败回滚；启动场景只负责展示进度。 */
@@ -23,6 +24,7 @@ export class AppEntry {
     }
 
     private static async startApplication(): Promise<void> {
+        installHierarchyDependencyValidation();
         this.failedStartup?.destroy();
         this.failedStartup = undefined;
         const scene = await StartupScene.openStartup();

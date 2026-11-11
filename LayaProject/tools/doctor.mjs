@@ -4,7 +4,6 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { LAYA_VERSION, resolveLayaRuntime } from "./layaair.mjs";
-import { resolvePythonRuntime } from "./python-runtime.mjs";
 import { parseGameProject } from "./game-project.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,7 +16,6 @@ const checkEnvironment = mode !== "--project-only";
 const ideRoot = checkEnvironment ? resolveIdeRoot() : undefined;
 let verifiedIdeRoot;
 let verifiedCliRoot;
-let verifiedPython;
 
 function readJson(path) {
     try {
@@ -38,12 +36,6 @@ const designToolRoot = resolve(projectRoot, "..", "Design", "tools");
 const lubanDll = join(designToolRoot, "Luban", "Luban.dll");
 const lubanVersionPath = join(designToolRoot, "LUBAN_VERSION");
 if (checkEnvironment) {
-    try {
-        verifiedPython = resolvePythonRuntime();
-    } catch (error) {
-        errors.push(error.message);
-    }
-
     const dotnetVersion = spawnSync("dotnet", ["--version"], { encoding: "utf8", windowsHide: true });
     if (dotnetVersion.error || dotnetVersion.status !== 0) {
         errors.push(".NET 8+ is required to run the pinned Luban generator.");
@@ -174,12 +166,6 @@ if (checkEnvironment) {
 }
 
 const requiredPaths = [
-    "AGENTS.md",
-    ".codex/config.toml",
-    ".agents/skills/codex-workflow/SKILL.md",
-    ".agents/skills/project-memory/SKILL.md",
-    ".agents/skills/sdd-explore/SKILL.md",
-    ".codex/memory/INDEX.md",
     "settings/ResourceLayout.json",
     "settings/GameProject.json",
     "settings/HeadlessValidation.json",
@@ -189,14 +175,9 @@ const requiredPaths = [
     "src/framework/bootstrap/AppBootstrap.ts",
     "src/game/bootstrap/GameStartup.ts",
     "tools/test-headless.mjs",
-    "tools/python-runtime.mjs",
-    "tools/run-python.mjs",
     "tools/check-engine-source.mjs",
     "tools/luban.mjs",
     "tools/validate-resource-layout.mjs",
-    ".agents/skills/laya-minigame-packaging/SKILL.md",
-    ".agents/skills/laya-json-data/SKILL.md",
-    ".agents/skills/luban-tables/SKILL.md",
     "tools/create-game.mjs",
 ];
 if (configuredLogicRoot) {
@@ -208,7 +189,6 @@ if (configuredLogicRoot) {
 if (configuredGameRoot) {
     requiredPaths.push(
         configuredGameRoot,
-        `${configuredGameRoot}/AGENTS.md`,
         `${configuredGameRoot}/bootstrap/GameApplication.ts`,
     );
 }
@@ -258,7 +238,6 @@ if (errors.length > 0) {
 } else {
     if (checkEnvironment) {
         console.log(`Doctor OK: Node ${process.versions.node}, LayaAir ${LAYA_VERSION}, ui2, TypeScript 5.9.3.`);
-        console.log(`Python runtime: ${verifiedPython.command} ${verifiedPython.version}`);
         console.log(`CLI runtime: ${verifiedCliRoot}`);
         if (verifiedIdeRoot) {
             console.log(`IDE runtime: ${verifiedIdeRoot}`);

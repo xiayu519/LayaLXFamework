@@ -6,6 +6,7 @@ import { LifetimeScope } from "./application/lifecycle/LifetimeScope";
 import { SceneRegistry } from "./presentation/scene/SceneRegistry";
 import { AudioService } from "./infrastructure/audio/AudioService";
 import { ContentCatalog } from "./infrastructure/content/ContentCatalog";
+import { installHierarchyDependencyValidation } from "./infrastructure/content/HierarchyDependencyValidation";
 import { JsonConfigService } from "./infrastructure/config/JsonConfigService";
 import { LayaHttpTransport, type HttpTransport } from "./infrastructure/network/HttpTransport";
 import { NetworkService } from "./infrastructure/network/NetworkService";
@@ -102,6 +103,7 @@ class Lx {
         this.bootstrap = undefined;
         this.cleanup = undefined;
         try {
+            installHierarchyDependencyValidation();
             const pendingLoadTimeoutMs = application.lifecycle?.pendingLoadTimeoutMs ?? 5_000;
             if (!Number.isFinite(pendingLoadTimeoutMs) || pendingLoadTimeoutMs <= 0
                 || pendingLoadTimeoutMs >= (application.lifecycle?.stopTimeoutMs ?? 10_000)) {

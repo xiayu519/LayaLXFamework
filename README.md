@@ -6,9 +6,7 @@ LayaLXFamework 是基于 **LayaAir 3.4.1** 的 2D 游戏客户端框架，提供
 
 ## Codex 开发工作流
 
-项目 Codex 工作流以 GPT-6 Sol 的 `high/xhigh` 为推荐评测基线，共用 Skill、授权边界与验收标准；执行推荐 `high`，大型复杂任务的分析推荐 `xhigh`。项目不指定开发者的模型或 reasoning effort，用户当前选择优先，工作流不自动切换。
-
-任务按需加载领域知识、检索有效项目记忆，并按风险选择验证，减少无关上下文和重复检查。使用方式见 [开发工作流](Books/LXFamework-Codex-Workflow.md)，分类评测、实际执行样例及未验证项见 [GPT-6 Sol 工作流验收](LayaProject/docs/gpt6-sol-workflow-validation.md)。兼容不代表两档能力或一次成功率相同；其他模型和档位可以使用，不属于当前验证结论。
+公共 [AGENTS.md](AGENTS.md)、[Skills](.agents/skills/) 和配置在仓库根，从仓库根或 `LayaProject/` 启动均可发现。只按任务读取 Laya 领域知识、运行相关检查，不附带模型评测或项目记忆维护。模型与推理强度由开发者选择。见 [开发工作流](Books/LXFamework-Codex-Workflow.md)。
 
 ## 环境与打开方式
 
@@ -313,18 +311,17 @@ lx.performance.assertBudget({
 
 ## 验证
 
-以下命令均在 `LayaProject/` 执行。完成当前任务的全部改动后，再按影响一次性执行最小充分验证；不要逐文件或逐子步骤预跑。只有最终验收发现新失败、明确要求阶段性交付，或相关输入、依赖、配置变化时才追加受影响项。
+以下命令均在 `LayaProject/` 执行。按实际改动选择必要检查；定位故障时可先定向复现，相关输入未变时复用已有证据。
 
 | 改动或目的 | 验证入口与选择 |
 | --- | --- |
 | 纯文档或注释 | 检查差异与相关链接 |
-| TypeScript 行为或类型 | `npm run typecheck` 和 `npm test -- <相关测试文件>`；依赖边界变化再加 `npm run check:architecture` |
+| TypeScript 行为或类型 | `npm run typecheck`；行为改动加 `npm test -- <相关测试文件>`；依赖边界变化再加 `npm run check:architecture` |
 | 跨模块影响或明确要求全项目快速回归 | `npm run verify` |
 | 真实 Laya 引擎行为 | `npm run test:headless -- --suite <套件>`，原地构建、检查发布包并运行所选 Headless 探针 |
 | 复用本轮已验证且发布输入未变的构建 | `npm run test:browser -- --suite <套件>`，不重复构建 |
-| Laya 发布链改动或正式发布 | `npm run verify:release` |
-| 工作流规则或工具 | 按[工作流说明](Books/LXFamework-Codex-Workflow.md#验证)选择对应检查与测试文件；语义变化按[评测说明](LayaProject/.agents/skills/codex-workflow/references/evaluation.md)筛选模型案例，不默认整组运行 |
-| 快速验证链路本身 | `npm run test:verification`；它会实际运行一次 `verify`，独立于普通测试 |
+| 正式发布 | `npm run verify:release` |
+| 工作流规则或工具 | 规则查差异与链接；工具改动跑对应行为测试，不调用模型 |
 
 `verify` 是全项目快速回归，不是每次任务的收尾；它不调用 LayaAir CLI、.NET、Python 或浏览器。资源、配表和同步按对应 Skill 选择专项检查，命令列表见 [package.json](LayaProject/package.json)，同步步骤见[发行与下游同步](LayaProject/docs/framework-distribution.md)。
 
@@ -335,22 +332,22 @@ npm run test:headless -- --suite network
 npm run test:browser -- --suite targeted --probe <可信本地探针.mjs>
 ```
 
-探针模块须提供实际行为断言；契约与构建复用条件见 [Headless 验证](LayaProject/.agents/skills/laya-headless/references/verification.md)。专项通过不代表完整回归。
+探针模块须提供实际行为断言；契约与构建复用条件见 [Headless 验证](.agents/skills/laya-headless/references/verification.md)。专项通过不代表完整回归。
 
 `verify:release` 完成环境、完整静态检查和默认完整 Headless；原地构建一次，不复制工程或启动 GUI。不预跑它已包含的检查。具体集合见 [verify.mjs](LayaProject/tools/verify.mjs)，本机依赖见[开发环境说明](Books/LXFamework-Environment.md)。
 
 ## 开始游戏开发
 
-`LayaProject/src/game/logic/` 是下游可修改但不可删除的可调用逻辑脚本库，不代表某个具体游戏，也不承载游戏专属 AGENTS、Skills 或 memory。用户明确说“开始业务”并给出名称后，Codex 将名称整理为英文 kebab-case，再执行：
+`LayaProject/src/game/logic/` 是可按项目需求调整的示例逻辑库，不代表某个具体游戏，也不承载游戏专属规则。开始命名游戏时，将名称整理为英文 kebab-case，再执行：
 
 ```shell
 cd LayaProject
 npm run game:create -- --name "用户提供的名称" --id english-game-name
 ```
 
-该命令在 `src/game/english-game-name/` 创建具体游戏目录及独立 `AGENTS.md`、Skills 和 memory。之后从该目录启动 Codex；游戏可以调用 `src/game/logic/`，但 logic 不得反向依赖任何具体游戏。资源按功能放入 `assets/packages/<feature>/`；需要接入启动、配表或 Headless 验收时，再由游戏维护 `src/game/bootstrap/GameStartup.ts`、`settings/GameProject.json` 和 `settings/HeadlessValidation.json`。使用 Codex 时的入口和规则见 [Codex 工作流](Books/LXFamework-Codex-Workflow.md)。
+该命令在 `src/game/english-game-name/` 创建具体游戏目录及独立 `AGENTS.md`。有实际需要时再添加游戏 Skills，之后从该目录启动 Codex；游戏可以调用 `src/game/logic/`，但 logic 不得反向依赖任何具体游戏。资源按功能放入 `assets/packages/<feature>/`；需要接入启动、配表或 Headless 验收时，再由游戏维护 `src/game/bootstrap/GameStartup.ts`、`settings/GameProject.json` 和 `settings/HeadlessValidation.json`。使用 Codex 时的入口和规则见 [Codex 工作流](Books/LXFamework-Codex-Workflow.md)。
 
-实际游戏作为下游仓库时，框架类型或公共功能改动先由开发者选择在上游分支还是当前项目实施；同一批准范围不重复询问。本地差异只提示，lock 保留同步来源，覆盖本地修改前另行确认。稳定版本按发布 Tag 同步，开发联调可同步 channel snapshot；目录归属和命令见 [框架发行与下游同步](LayaProject/docs/framework-distribution.md)。
+框架与游戏代码均可直接在当前项目修改，来源身份不增加审批。版本同步是可选工具，只在实际覆盖文件时保护本地差异，见 [可选同步](LayaProject/docs/framework-distribution.md)。
 
 项目按单人开发、单人维护定位，手写代码与配置注释使用中文。AppEntry 显示 Loading，lx 是唯一模块持有者与初始化入口；GameApplication.register 集中登记 World 工厂，各 World 分别注册自身事件、UI 和 Scene。内部执行器负责取消、逆序清理与晚到补偿。见 [代码规范](LayaProject/docs/code-style.md)、[Tyou 对比](LayaProject/docs/architecture-simplification-notes.md)、[World 用法](LayaProject/docs/scene-flow.md) 与 [生命周期及验证记录](LayaProject/docs/world-lifecycle-design.md)。
 

@@ -6,6 +6,8 @@
 
 ## 已修正的失败边界
 
+- `HierarchyDependencyValidation` 通过原生加载器注册扩展补齐 3.4.1 的层级依赖失败判定，包含 preload 和递归子 Prefab。依赖失败时不创建/缓存父 Prefab，沿用 Loader 的 null 失败契约及循环依赖短路。Loader 会缓存 null；恢复后先对确认失败的父资源和依赖地址调用 `clearRes`，再重新加载，不清除其他消费者的成功资源。它在 Startup 加载前和直接 lx.init 时安装，重复初始化不重复注册，自定义加载器保持原样。回归见 [依赖失败探针](../tests/framework/hierarchy-dependencies.browser.mjs)。
+
 - 场景默认 Runtime.onBind / 自定义 `UIViewRoute.bind()` 和应用 `BaseGameWindow.onBind()` 的真实 Promise 都纳入清理等待；`show()` 取消会立即结束调用方等待，但不会把还没结束的 binder 当作已完成。异步 bind 内必须 await/return 属于展示的工作；脱离返回 Promise 的任务不会凭空被框架追踪。
 - `scene.signal` 覆盖该场景实例寿命，最终离场/直接 destroy 时取消，可逆 pause/resume 不取消。准备阶段的 `context.signal` 属于切换事务，不能代替场景整个寿命。
 - `lx.pool.acquire(id,{signal})` 取消单个借用者，释放其 pending 容量；同 URL 的其他借用者继续使用同一原生加载。取消后或 pool.dispose 后晚到的 Prefab 不创建实例。借到对象后仍由调用方归还。

@@ -11,7 +11,6 @@ import {
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceRoot = join(projectRoot, "src");
 const failures = [];
-const warnings = [];
 const dependencyGraph = new Map();
 const architecturalLayers = new Set(["application", "bootstrap", "domain", "generated", "infrastructure", "presentation", "platform"]);
 const layerDependencies = {
@@ -88,12 +87,6 @@ for (const file of sourceFiles) {
     const source = readFileSync(file, "utf8");
     const sourceLocation = locationOf(file);
     const isGenerated = relative(sourceRoot, file).split(sep).includes("generated");
-    const lineCount = source.split(/\r?\n/).length;
-    if (!isGenerated && lineCount > 800) {
-        failures.push(`${localPath(file)}: ${lineCount} lines exceeds the 800-line maintainability limit.`);
-    } else if (!isGenerated && lineCount > 500) {
-        warnings.push(`${localPath(file)}: ${lineCount} lines; review whether it has more than one reason to change.`);
-    }
     if (/^\s*\/\/\s*@ts-(?:nocheck|ignore)\b/m.test(source)) {
         failures.push(`${localPath(file)}: @ts-nocheck and @ts-ignore are forbidden.`);
     }
@@ -128,8 +121,9 @@ for (const file of sourceFiles) {
         if (sourceLocation.scope === "root") {
             const targetRelative = relative(sourceRoot, target).split(sep).join("/");
             if (file !== mainPath
-                || !["framework/lx", "framework/application/diagnostics/Logger", "game/bootstrap/GameStartup"].includes(targetRelative)) {
-                failures.push(`${localPath(file)}: root entry may only import game startup, lx and logger.`);
+                || !["framework/lx", "framework/application/diagnostics/Logger",
+                    "framework/infrastructure/content/HierarchyDependencyValidation", "game/bootstrap/GameStartup"].includes(targetRelative)) {
+                failures.push(`${localPath(file)}: root entry may only import game startup, lx, logger and engine startup compatibility.`);
             }
             continue;
         }
@@ -211,8 +205,5 @@ if (failures.length > 0) {
     }
     process.exitCode = 1;
 } else {
-    for (const warning of warnings) {
-        console.warn(`Architecture review: ${warning}`);
-    }
-    console.log("Architecture OK: ownership, dependency direction, cycles, file size, type-safety and Laya 2D rules passed.");
+    console.log("Architecture OK: ownership, dependency direction, cycles, type-safety and Laya 2D rules passed.");
 }

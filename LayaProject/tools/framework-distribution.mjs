@@ -227,7 +227,6 @@ function checkIntegrity(root) {
     if (differences.length > 0) {
         // lock 记录上次同步来源；本地改动如实报告，不再作为下游禁止修改的门禁。
         console.log(`Framework local changes: ${differences.length} difference(s) from ${formatLockSource(lock)} (${lock.commit}).\n- ${differences.join("\n- ")}`);
-        console.log("Framework/shared changes require a developer choice: an upstream branch or this project. Reuse an existing choice for the same scope; keep the lock as the source baseline.");
         return;
     }
     console.log(`Framework integrity OK: ${formatLockSource(lock)} (${lock.commit}), ${lock.files.length} managed file(s).`);
@@ -282,6 +281,10 @@ async function syncFramework(root, parsed) {
         const sourceFiles = expandManagedFiles(sourceRoot, manifest);
         const oldLockPath = join(root, ".framework-lock.json");
         const oldLock = existsSync(oldLockPath) ? readJson(oldLockPath) : undefined;
+        const previousManifestPath = join(root, "framework.manifest.json");
+        // 仅从未修改的旧来源清单识别退役脚本；不猜测用户自定义命令的归属。
+        const previousManifest = oldLock && existsSync(previousManifestPath)
+            && hashFile(previousManifestPath) === oldLock.manifestHash ? readManifest(root) : undefined;
         const nextFiles = new Set(sourceFiles);
         const conflicts = findSyncConflicts(root, sourceRoot, manifest, nextFiles, oldLock);
         if (conflicts.length && !parsed.has("overwrite-local")) {
@@ -304,7 +307,7 @@ async function syncFramework(root, parsed) {
             copyFileSync(source, destination);
             chmodSync(destination, statSync(source).mode & 0o777);
         }
-        applyJsonContracts(root, manifest);
+        applyJsonContracts(root, manifest, previousManifest);
 
         const sourceCommit = gitValue(sourceRoot, ["rev-parse", "HEAD"]) ?? "working-tree";
         const files = sourceFiles.map((path) => {
@@ -407,10 +410,18 @@ function collectContractDifferences(expected, actual, label, failures) {
     }
 }
 
-function applyJsonContracts(root, manifest) {
+function applyJsonContracts(root, manifest, previousManifest) {
     for (const [local, contract] of Object.entries(manifest.jsonContracts ?? {})) {
         const path = safeResolve(root, local);
         const current = existsSync(path) ? readJson(path) : {};
+        if (local === "LayaProject/package.json") {
+            const previousScripts = previousManifest?.jsonContracts?.[local]?.scripts ?? {};
+            for (const [name, command] of Object.entries(previousScripts)) {
+                if (!(name in (contract.scripts ?? {})) && current.scripts?.[name] === command) {
+                    delete current.scripts[name];
+                }
+            }
+        }
         const merged = mergeContract(current, contract);
         mkdirSync(dirname(path), { recursive: true });
         writeJson(path, merged);

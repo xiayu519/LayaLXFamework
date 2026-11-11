@@ -45,7 +45,6 @@
 | --- | --- |
 | `npm run verify` | 36 个测试文件、426 条测试通过；源码与测试类型、架构、项目、完整性、资产及内容约束检查通过 |
 | `npm test -- tests/workflow/FrameworkDistribution.test.ts tests/framework/HttpTransportEngine.test.ts` | 2 个文件、25 条测试通过，覆盖同步工具的 JSON 契约回归及快速回归排除的原生 HTTP 适配测试 |
-| `npm run framework:manifest`、`npm run check:skills` 及文档检查 | 539 个受管文件、6 个 JSON 契约通过；27 个公共 Skill 结构与预算通过；变更文档的 158 个本地链接及差异格式检查通过 |
 | Laya 原地构建与 `validate:build` | 构建及产物检查通过；后续两项浏览器专项复用同一产物 |
 | `npm run test:browser -- --suite targeted --probe tests/framework/platform-compatibility.browser.mjs` | 取消 API 缺失与旧版信号两条路径通过；4 次真实 World 循环覆盖全局账号/红点保留、局部事件隔离、UI/Scene 注销和 owner 清理；原生 CSS 测量、零边距及停止后移除探针通过 |
 | `npm run test:browser -- --suite targeted --probe tests/framework/resource-cancellation.browser.mjs` | 框架使用兼容取消对象，复用全部 13 类真实资源路径通过；6 个列表创建销毁周期、144 次刷新、3 次 World 共享图集退出重入通过；正常停机完成 |
@@ -61,7 +60,7 @@
 - 真实服务器的登录、首次完整同步、账号切换和重连补同步。原生 Socket 已集成，但协议与恢复策略仍由后续网络任务实现。
 - TODO：真实支付 SDK、订单服务与商店验收。该次审查时使用 UnsupportedPurchasePlatform，后续由未配置时明确拒绝的 PurchaseModule 替代，接入与专项证据见 [支付设计](payment-design.md)。
 
-本轮已修复上述三类代码缺口；剩余项目是目标平台交付与后续业务接入的验收边界。工作流记录见 [归属与验证选择](workflow-ownership-validation.md)，平台执行规则见 [laya-platform Skill](../.agents/skills/laya-platform/SKILL.md)。
+本轮已修复上述三类代码缺口；剩余项目是目标平台交付与后续业务接入的验收边界。工作流记录见 [归属与验证选择](../../Books/LXFamework-Codex-Workflow.md)，平台执行规则见 [laya-platform Skill](../../.agents/skills/laya-platform/SKILL.md)。
 
 ## 原生依据
 
