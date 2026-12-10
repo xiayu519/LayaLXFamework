@@ -157,6 +157,46 @@
       "library": "laya.webgl_2D.js.map",
       "source": "src/layaAir/laya/RenderDriver/RenderModuleData/WebModuleData/2D/WebGraphicsOp2DRuntimeBuffers.ts",
       "sha256": "5810cc74e810c0cfde39d7ca7eb182872258b79903b30bbf8d6b9a57ec0c1bf8"
+    },
+    {
+      "library": "laya.core.js.map",
+      "source": "src/layaAir/laya/display/Scene2DSpecial/RenderCMD2D/CommandBuffer2D.ts",
+      "sha256": "de5fc08545936fb92a36c372d24f8b383d06e1e81b5e19ff0b66b851ef0d7f7c"
+    },
+    {
+      "library": "laya.webgl_2D.js.map",
+      "source": "src/layaAir/laya/RenderDriver/WebGLDriver/RenderDevice/WebGLInternalRT.ts",
+      "sha256": "ec3455bb7ee79b3a0a717a51ff723475b21658cce583152e9f59f1c2b4bc69a5"
+    },
+    {
+      "library": "laya.webgl_2D.js.map",
+      "source": "src/layaAir/laya/RenderDriver/WebGLDriver/RenderDevice/GL2TextureContext.ts",
+      "sha256": "ed03dcbf4fea7cdf2cf228bc39e6f5106974daaffe93389bbd5fb33396a69c7e"
+    },
+    {
+      "library": "laya.core.js.map",
+      "source": "src/layaAir/laya/resource/RenderTexture2D.ts",
+      "sha256": "3d0ef60a918bacb6306672d4c8d0e96c6e0459a037c974c26f4d61afa90ef537"
+    },
+    {
+      "library": "laya.webgl_2D.js.map",
+      "source": "src/layaAir/laya/RenderDriver/RenderModuleData/WebModuleData/2D/WebRender2DPass.ts",
+      "sha256": "3f781e96a3a4de79eea4fa415bb542b2b69c0d5de040dac2722138bfa77df5c0"
+    },
+    {
+      "library": "laya.webgl_2D.js.map",
+      "source": "src/layaAir/laya/RenderDriver/RenderModuleData/WebModuleData/2D/WebRenderStruct2D.ts",
+      "sha256": "64d5a1b75c47c07a1e9e26aac127cac26c829a55fc5144ee9d99f92fd46372e7"
+    },
+    {
+      "library": "laya.webgl_2D.js.map",
+      "source": "src/layaAir/laya/RenderDriver/WebGLDriver/2DRenderPass/WebGLPrimitiveRenderElement2D.ts",
+      "sha256": "ca15ac9daed5762e20bbe4755c16366a2b0c4a34e048aa6138105e39bf8f4d0b"
+    },
+    {
+      "library": "laya.webgl_2D.js.map",
+      "source": "src/layaAir/laya/RenderDriver/WebGLDriver/2DRenderPass/WebGLRenderContext2D.ts",
+      "sha256": "547711c46d5df4c2511a2bea2d526ee448a4181bf27b82b7b42b54d3f752bb86"
     }
   ]
 }

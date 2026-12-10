@@ -18,6 +18,7 @@ export interface PlatformViewport {
 export interface PlatformService {
     readonly name: string;
     readonly kind: "web" | "mini-game" | "native";
+    readonly miniGameHost?: "wx" | "tt" | "qq" | "swan" | "my";
     readonly viewport: PlatformViewport;
     start(): void | Promise<void>;
     stop(): void | Promise<void>;

@@ -64,7 +64,7 @@ src/framework/ 是公共能力层，不依赖 game；src/game/logic/ 是保留�
 
 `lx.res` 返回原生 Laya.loader；普通原生场景直接使用 Laya.Scene。托管场景使用 `lx.scenes`，业务初始化协调使用 `lx.worlds`，独立账号数据通过 `lx.data.get(key)` 读取，应用停机使用 `await lx.stop()`。lx 直接持有模块，不增加原生 Scene 转发入口。
 
-框架创建取消对象统一使用内部 createAbortController：优先原生能力，缺失时复用固定版本的标准兼容库，仅补当前实例缺少的 reason/throwIfAborted，不修改全局或建立新生命周期。平台默认选择 Web/微信；识别出的 Native 或其他未支持小游戏要求通过 ApplicationConfig.platform 注入适配。安全区未能可信测量时返回 undefined，有效零边距与未知值分开，修复依据及目标设备验证边界见 [平台兼容性](platform-compatibility-review.md)。
+框架创建取消对象统一使用内部 createAbortController：优先原生能力，缺失时复用固定版本的标准兼容库，仅补当前实例缺少的 reason/throwIfAborted，不修改全局或建立新生命周期。默认平台识别覆盖 Web、微信、QQ、抖音、百度和支付宝小游戏。Native 和未适配的宿主可通过 ApplicationConfig.platform 注入。安全区未能可信测量时返回 undefined，有效零边距与未知值分开，修复依据及目标设备验证边界见 [平台兼容性](platform-compatibility-review.md)。
 
 ## World、Scene 与账号数据
 
@@ -134,6 +134,8 @@ Laya.loader.load(.lh, HIERARCHY)
 
 ## 存档与网络失败边界
 
+`lx.storageDriver` 在根初始化时选定一次，供设置、购买恢复和游戏存档共用。可通过 `ApplicationConfig.storageDriver` 注入。小游戏适配在读取空值时用宿主键表确认键是否存在，已有空串继续交给 SaveStore 的损坏恢复处理。
+
 `SaveStore` 只在键不存在时持久化默认值。损坏 JSON、非法 envelope、缺失/失败迁移和非法数据返回带 `recovery` 原因的默认值，但保留原始存档；未来版本继续抛出 `UnsupportedSaveVersionError`，禁止降级覆盖。
 
 未来版本保护同时作用于直接 `save()`；存储读写/删除异常以及写后读回不一致统一为 `SaveStorageError`。保持现有 envelope，不引入隐式格式迁移。读回验证可发现不支持存储等静默失败，但不是跨标签页事务、CAS 或断电原子提交保证。
@@ -162,7 +164,7 @@ lx.stop 先保存共享停止任务并派发 FrameworkEvent.STOPPING，随后立
 
 ## 验证证据
 
-`settings/LayaSourceBaseline.json` 固定官方 `v3.4.1` commit 和 31 个关键 TypeScript 文件的哈希（含 Node、Sprite、统计窗口与 GPU driver）。`npm run check:engine-source` 从本机 CLI 的 `.js.map` 提取完整源码离线比对。
+`settings/LayaSourceBaseline.json` 固定官方 `v3.4.1` commit 和关键 TypeScript 文件的哈希（含 Node、Sprite、统计窗口与 GPU driver）。`npm run check:engine-source` 从本机 CLI 的 `.js.map` 提取完整源码离线比对。
 
 Headless Chromium 真实探针覆盖：JSON 与 Tables、`Laya.timer.clearAll`、GLoader 晚到请求、共享纹理引用、Prefab 池、Tip 队列/动画/复用、UI 跨代绑定/取消/跨层 modal、100 次 UI/Pool owner 计数回归、HTTP 2xx/空响应/二进制/取消，以及 框架根完整停止与缓存释放。循环计数不等于长期 heap 泄漏证明，SwiftShader 不等于目标硬件性能。图片/音频/Spine 静态策略另由 `validate:content-assets` 覆盖。
 

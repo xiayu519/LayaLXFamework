@@ -5,7 +5,9 @@ import { WorldRegistry } from "./application/world/WorldRegistry";
 import { LifetimeScope } from "./application/lifecycle/LifetimeScope";
 import { SceneRegistry } from "./presentation/scene/SceneRegistry";
 import { AudioService } from "./infrastructure/audio/AudioService";
+import { WechatAudioCompatibility } from "./infrastructure/audio/WechatAudioCompatibility";
 import { ContentCatalog } from "./infrastructure/content/ContentCatalog";
+import { installAtlasPageOwnership } from "./infrastructure/content/AtlasPageOwnership";
 import { installHierarchyDependencyValidation } from "./infrastructure/content/HierarchyDependencyValidation";
 import { JsonConfigService } from "./infrastructure/config/JsonConfigService";
 import { LayaHttpTransport, type HttpTransport } from "./infrastructure/network/HttpTransport";
@@ -13,7 +15,9 @@ import { NetworkService } from "./infrastructure/network/NetworkService";
 import { RenderPerformance } from "./infrastructure/performance/RenderPerformance";
 import { LayaGraphicsCleanup } from "./infrastructure/performance/LayaGraphicsCleanup";
 import { PrefabPoolService } from "./infrastructure/pool/PrefabPoolService";
-import { LayaLocalStorageDriver, SaveStore } from "./infrastructure/storage/SaveStore";
+import { SaveStore } from "./infrastructure/storage/SaveStore";
+import type { StorageDriver } from "./domain/state/StorageDriver";
+import { createPlatformStorageDriver } from "./platform/PlatformStorage";
 import type { PlatformService } from "./platform/PlatformService";
 import { createDefaultPlatformService } from "./platform/createDefaultPlatformService";
 import { PurchaseModule } from "./application/purchase/PurchaseModule";
@@ -23,6 +27,7 @@ import { RedDotStore } from "./presentation/ui/RedDotStore";
 import { RedDotBinding } from "./presentation/ui/RedDotBinding";
 import { TipQueue } from "./presentation/ui/TipQueue";
 import { UILayoutService } from "./presentation/ui/UILayoutService";
+import { UIPressFeedback } from "./presentation/ui/UIPressFeedback";
 import { AppBootstrap } from "./bootstrap/AppBootstrap";
 import type { BaseGameScene } from "./presentation/scene/BaseGameScene";
 import type { ApplicationConfig } from "./bootstrap/ApplicationConfig";
@@ -47,6 +52,7 @@ class Lx {
     public pool!: PrefabPoolService;
     public performance!: RenderPerformance;
     public storage!: SaveStore<ClientSettings>;
+    public storageDriver!: StorageDriver;
     public platform!: PlatformService;
     public purchase!: PurchaseModule;
     public http!: HttpTransport;
@@ -103,6 +109,7 @@ class Lx {
         this.bootstrap = undefined;
         this.cleanup = undefined;
         try {
+            installAtlasPageOwnership();
             installHierarchyDependencyValidation();
             const pendingLoadTimeoutMs = application.lifecycle?.pendingLoadTimeoutMs ?? 5_000;
             if (!Number.isFinite(pendingLoadTimeoutMs) || pendingLoadTimeoutMs <= 0
@@ -138,9 +145,10 @@ class Lx {
             this.audio = new AudioService();
             this.pool = new PrefabPoolService();
             this.performance = new RenderPerformance();
-            this.storage = new SaveStore(new LayaLocalStorageDriver(), SETTINGS_SCHEMA);
+            this.storageDriver = application.storageDriver ?? createPlatformStorageDriver(this.platform);
+            this.storage = new SaveStore(this.storageDriver, SETTINGS_SCHEMA);
             this.purchase = new PurchaseModule(application.purchase,
-                new PurchaseRecoveryStore(new LayaLocalStorageDriver(), application.purchase?.storageKey),
+                new PurchaseRecoveryStore(this.storageDriver, application.purchase?.storageKey),
                 (event, value) => this.events.event(event, value));
             this.http = application.http ?? new LayaHttpTransport();
             this.network = new NetworkService();
@@ -157,7 +165,9 @@ class Lx {
             // 内部执行器负责进度、取消和逆序回滚。
             // 模块持有关系与完整启动顺序集中在此处，不再交给另一套运行时。
             this.bootstrap = new AppBootstrap([
-                new LayaGraphicsCleanup(), this.platform, layout, this.cleanup, this.network,
+                new LayaGraphicsCleanup(), this.platform, layout,
+                ...(application.uiPressFeedback ? [new UIPressFeedback()] : []),
+                new WechatAudioCompatibility(), this.cleanup, this.network,
                 { name: "preferences", start: () => this.audio.applySettings(this.storage.load().value), stop() {} },
                 { name: "game-initialize", start: async context => {
                     application.register?.();

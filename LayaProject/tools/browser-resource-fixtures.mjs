@@ -22,6 +22,9 @@ export function handleResourceFixture(request, response, pathname) {
             data = { _$ver: 1, _$id: level, _$type: "GWidget", name: level,
                 _$child: [{ _$id: `${level}_child`, _$prefab: `/__lx_resource_hierarchy.lh?case=${encodeURIComponent(id)}&level=${next}&failures=${failures}` }] };
         }
+    } else if (pathname === "/__lx_resource_preloaded.lh") {
+        data = { _$ver: 1, _$id: "preloaded_owner", _$type: "GWidget",
+            _$preloads: ["/__lx_resource_a.atlas?case=shared-page&shared=1"] };
     } else if (pathname === "/__lx_resource_prefab.lh") {
         data = { _$ver: 1, _$id: "late_prefab", _$type: "GWidget", name: "LatePrefab", width: 48, height: 48 };
         if (url.searchParams.get("ui") === "1") {
@@ -54,7 +57,8 @@ export function handleResourceFixture(request, response, pathname) {
         const kind = pathname.includes("_a.") ? "a" : "b";
         data = { frames: { "icon.png": { frame: { x: 0, y: 0, w: 1, h: 1 },
             spriteSourceSize: { x: 0, y: 0 }, sourceSize: { w: 1, h: 1 } } },
-            meta: { image: kind === "a" ? "__lx_probe_fast.png" : "__lx_probe_shared.png",
+            meta: { image: kind === "a" || url.searchParams.get("shared") === "1" ? "__lx_probe_fast.png" : "__lx_probe_shared.png",
+                scale: url.searchParams.get("shared") === "1" && kind === "b" ? 2 : 1,
                 prefix: `__lx_resource_icons/${id}/${kind}/` } };
     } else return false;
     const send = () => { response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }); response.end(JSON.stringify(data)); };

@@ -6,6 +6,7 @@ export interface AudioSettings {
 
 export interface AudioChannel {
     readonly isStopped?: boolean;
+    readonly position?: number;
     stop(): void;
 }
 
@@ -13,7 +14,7 @@ export interface AudioBackend {
     muted: boolean;
     musicVolume: number;
     soundVolume: number;
-    playMusic(url: string, loops: number, complete: () => void): AudioChannel;
+    playMusic(url: string, loops: number, complete: () => void, startTime?:number): AudioChannel;
     playSound(url: string, loops: number, complete: () => void): AudioChannel;
     stopMusic(): void;
     stopAllSound(): void;
@@ -25,6 +26,8 @@ export interface AudioHandle {
     readonly url: string;
     readonly owner?: object | string;
     readonly stopped: boolean;
+    /** 原生声道秒位置；尚未就绪或后端无查询能力时为undefined。 */
+    readonly position?:number;
     stop(): void;
 }
 
@@ -66,10 +69,11 @@ export class AudioService {
         };
     }
 
-    public playBgm(url: string, loops = 0): AudioHandle {
+    public playBgm(url: string, loops = 0,startTime?:number): AudioHandle {
         this.requireActive();
+        if(startTime!==undefined&&(!Number.isFinite(startTime)||startTime<0))throw new Error("Audio start time must be non-negative seconds.");
         this.stopBgm();
-        const handle = this.play("bgm", url, loops);
+        const handle = this.play("bgm", url, loops,undefined,startTime);
         if (!handle.stopped) {
             this.bgmId = handle.id;
         }
@@ -137,6 +141,7 @@ export class AudioService {
         url: string,
         loops: number,
         owner?: object | string,
+        startTime?:number,
     ): AudioHandle {
         if (!url) {
             throw new Error("Audio url is required.");
@@ -151,7 +156,7 @@ export class AudioService {
             this.finish(id, false);
         };
         const channel = kind === "bgm"
-            ? this.backend.playMusic(url, loops, complete)
+            ? startTime===undefined?this.backend.playMusic(url, loops, complete):this.backend.playMusic(url, loops, complete,startTime)
             : this.backend.playSound(url, loops, complete);
         const handle: MutableAudioHandle = {
             id,
@@ -162,6 +167,7 @@ export class AudioService {
             get stopped() {
                 return this.stoppedValue;
             },
+            get position(){return this.stoppedValue?undefined:channel.position;},
             stop: () => this.finish(id, true),
         };
         this.active.set(id, { handle, channel });
@@ -218,8 +224,8 @@ export class LayaAudioBackend implements AudioBackend {
         Laya.SoundManager.soundVolume = value;
     }
 
-    public playMusic(url: string, loops: number, complete: () => void): Laya.SoundChannel {
-        return Laya.SoundManager.playMusic(url, loops, complete);
+    public playMusic(url: string, loops: number, complete: () => void,startTime?:number): Laya.SoundChannel {
+        return startTime===undefined?Laya.SoundManager.playMusic(url, loops, complete):Laya.SoundManager.playMusic(url, loops, complete,startTime);
     }
 
     public playSound(url: string, loops: number, complete: () => void): Laya.SoundChannel {

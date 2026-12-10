@@ -122,6 +122,7 @@ for (const file of sourceFiles) {
             const targetRelative = relative(sourceRoot, target).split(sep).join("/");
             if (file !== mainPath
                 || !["framework/lx", "framework/application/diagnostics/Logger",
+                    "framework/infrastructure/content/AtlasPageOwnership",
                     "framework/infrastructure/content/HierarchyDependencyValidation", "game/bootstrap/GameStartup"].includes(targetRelative)) {
                 failures.push(`${localPath(file)}: root entry may only import game startup, lx, logger and engine startup compatibility.`);
             }

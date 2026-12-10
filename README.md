@@ -64,6 +64,7 @@ LayaLXFamework/
 | `lx.pool` | Prefab 实例池 |
 | `lx.audio` | BGM、SFX 和音频设置 |
 | `lx.storage` | 客户端语言、静音和音量设置 |
+| `lx.storageDriver` | 设置、购买恢复和游戏存档共用的本地存储驱动 |
 | `lx.http` | HTTP 请求、超时、取消和有限重试 |
 | `lx.net` | 根持有的原生 Laya.Socket；默认不连接 |
 | `lx.platform` | 平台类型、安全区、时间和外部链接 |
@@ -87,6 +88,8 @@ GameApplication 准备公共 UI 和 World 工厂，初始化全局账号数据�
 
 ### UI
 
+`session.closeChildren(routeId)` 可在父展示存活时取消同路由的子窗口请求并关闭已有实例。`session.track(promise)` 登记展示发起的原始异步任务，离场或注销时等待收尾，跨 await 的表现回写仍需检查 token。设置 `ApplicationConfig.uiPressFeedback` 可为原生 CLICK 按钮开启按压缩放反馈。
+
 UI Prefab 和对应 Runtime 统一使用 `UI` 前缀。`assets/bootstrap/ui/` 放游戏可编辑的 `UISceneLoading` 和 `UITip`；示例页面、组件与模板集中在其 `examples/`。启动资源不纳入框架文件同步，应用提供 Tip 资源地址和 Loading 展示实现，目录与复用入口见 [UI 模板索引](LayaProject/docs/ui-templates.md)。
 
 UI 的 owner、host 和 layout 分开决定：owner 管生命周期，host 是实际父节点，layout 管全屏或弹窗适配。场景可以同时拥有页面、HUD 和弹窗，也可以让一个页面拥有子弹窗。
@@ -94,7 +97,7 @@ UI 的 owner、host 和 layout 分开决定：owner 管生命周期，host 是�
 | 入口 | 归属与宿主 |
 | --- | --- |
 | `scene.ui.show()` / `session.ui.show()` | 场景拥有，原生 GWidget Runtime 挂场景 `uiRoot` |
-| `session.show()` | 当前 UI 展示拥有，沿用场景 `uiRoot`；父关闭会清理子 UI |
+| `session.show()` | 当前 UI 展示拥有，沿用场景 `uiRoot`。父关闭会清理子 UI |
 | `lx.ui.show()` | 应用拥有，原生 GWindow 挂 GRoot；用于 Loading、系统窗口等 |
 
 公共 UI 在应用组合根注册一次；World 专属 UI 在子类 registerUI 中通过 world.registerView 登记，退出注销由 WorldScope 自动处理。需要依赖注入时增加 bind。当前旅行背包是公共定义，大厅与战斗 Scene 都能使用；大厅 World 的场景是 Lobby.ls / LobbyScene。可在 BaseGameScene 生命周期内打开：
@@ -239,7 +242,9 @@ lx.audio.stopOwner(battleOwner);
 lx.audio.stopBgm();
 ```
 
-保存并应用客户端设置：
+BGM 可通过 `lx.audio.playBgm(url, loops, startTime)` 从指定秒数续播。声道就绪后，可读取返回 handle 的 `position`。
+
+下面的代码保存并应用客户端设置。
 
 ```ts
 const settings = lx.storage.load().value;
@@ -253,6 +258,8 @@ lx.storage.save({
 
 lx.audio.applySettings(lx.storage.load().value);
 ```
+
+游戏可用 `new SaveStore(lx.storageDriver, schema)` 复用平台存储。自定义宿主可在 `ApplicationConfig.storageDriver` 注入驱动。平台覆盖和验证范围见 [平台兼容性](LayaProject/docs/platform-compatibility-review.md)。
 
 ### 网络
 

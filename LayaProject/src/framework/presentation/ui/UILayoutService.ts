@@ -242,13 +242,15 @@ function createLayoutSnapshot(
     }
 
     const viewport = freezeRect(0, 0, width, height);
-    const safeArea = mapPlatformRect(platformViewport.safeArea, platformViewport.width, platformViewport.height, viewport)
+    const rotation=stage?.canvasDegree??0;
+    const safeArea = mapPlatformRect(platformViewport.safeArea, platformViewport.width, platformViewport.height, viewport,rotation)
         ?? viewport;
     const avoidance = mapPlatformRect(
         platformViewport.topRightAvoidance,
         platformViewport.width,
         platformViewport.height,
         viewport,
+        rotation,
     );
     let topY = safeArea.y;
     if (avoidance && intersectsHorizontally(avoidance, safeArea) && avoidance.y < safeArea.y + safeArea.height) {
@@ -263,14 +265,19 @@ function mapPlatformRect(
     platformWidth: number,
     platformHeight: number,
     viewport: UILayoutRect,
+    rotation: number,
 ): UILayoutRect | undefined {
     if (!source || platformWidth <= 0 || platformHeight <= 0) {
         return undefined;
     }
-    const left = clamp(source.x / platformWidth * viewport.width, 0, viewport.width);
-    const top = clamp(source.y / platformHeight * viewport.height, 0, viewport.height);
-    const right = clamp((source.x + source.width) / platformWidth * viewport.width, left, viewport.width);
-    const bottom = clamp((source.y + source.height) / platformHeight * viewport.height, top, viewport.height);
+    const x0=source.x/platformWidth,x1=(source.x+source.width)/platformWidth;
+    const y0=source.y/platformHeight,y1=(source.y+source.height)/platformHeight;
+    // 宿主报告的是设备方向，舞台强制转向后按引擎实际 Canvas 旋转反算四条边。
+    const bounds=rotation===-90?[1-y1,x0,1-y0,x1]:rotation===90?[y0,1-x1,y1,1-x0]:[x0,y0,x1,y1];
+    const left = clamp(bounds[0] * viewport.width, 0, viewport.width);
+    const top = clamp(bounds[1] * viewport.height, 0, viewport.height);
+    const right = clamp(bounds[2] * viewport.width, left, viewport.width);
+    const bottom = clamp(bounds[3] * viewport.height, top, viewport.height);
     return freezeRect(left, top, right - left, bottom - top);
 }
 

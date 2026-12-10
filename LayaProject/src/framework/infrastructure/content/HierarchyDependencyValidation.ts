@@ -11,6 +11,25 @@ export function installHierarchyDependencyValidation(): void {
         Laya.Loader.getURLInfo(`asset.${extension}`, Laya.Loader.HIERARCHY).loaderType === Laya.HierarchyLoader);
     if (!extensions.length) return;
 
+    class InstanceResources extends Laya.Resource {
+        public constructor() { super(false); }
+    }
+    class InstancePreloads extends Laya.Script {
+        public readonly resources = new InstanceResources();
+        public override onDestroy(): void { this.resources.destroy(); }
+    }
+    class PreloadedPrefab extends Laya.PrefabImpl {
+        public preloads!: Laya.Resource[];
+        public override create(options?: Parameters<Laya.PrefabImpl["create"]>[0], errors?: unknown[]): Laya.Node {
+            const node = super.create(options, errors);
+            // 原生 Prefab.create 仅给实例设置 url。未来才会使用的预载图集也须跟随该实例存活。
+            if (node && !node.destroyed) {
+                const owner = node.getComponent(InstancePreloads) ?? node.addComponent(InstancePreloads);
+                owner.resources.addDeps(this.preloads);
+            }
+            return node;
+        }
+    }
     class ValidatedHierarchyLoader extends Laya.HierarchyLoader {
         protected override async _load(api: Laya.IHierarchyParserAPI, task: Laya.ILoadTask,
             data: unknown, fromDCC: boolean): Promise<Laya.Prefab> {
@@ -34,10 +53,11 @@ export function installHierarchyDependencyValidation(): void {
                 return results as Laya.Resource[];
             };
             // 保留原生 preload 阶段；全部依赖成功后才创建和登记 Prefab。
+            const preloaded = preload.length ? await load(preload, 0.2) : [];
             const resources = preload.length
-                ? [...await load(preload, 0.2), ...await load(links.filter(link => !isPreload(link)), 0.8)]
-                : await load(links);
-            const prefab = new Laya.PrefabImpl(api, data);
+                ? [...preloaded, ...await load(links.filter(link => !isPreload(link)), 0.8)] : await load(links);
+            const prefab = preloaded.length ? new PreloadedPrefab(api, data) : new Laya.PrefabImpl(api, data);
+            if (prefab instanceof PreloadedPrefab) prefab.preloads = preloaded;
             prefab.fromDCC = fromDCC;
             prefab.onLoad();
             prefab.addDeps(resources);

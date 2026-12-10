@@ -1,11 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-    SaveStore,
+    LayaLocalStorageDriver, SaveStore,
     SaveStorageError,
     UnsupportedSaveVersionError,
     type SaveSchema,
     type StorageDriver,
 } from "../../src/framework/infrastructure/storage/SaveStore";
+
+it('微信缺失键与真实空值分别走新建和损坏恢复',()=>{
+    const driver=new LayaLocalStorageDriver();
+    const saved=new Map<string,string>([['empty',''],['stored','value']]);
+    const keys=vi.fn(()=>({keys:[...saved.keys()]}));
+    vi.stubGlobal('Laya',{LocalStorage:{getItem:(key:string)=>saved.get(key)??''}});
+    vi.stubGlobal('wx',{getStorageInfoSync:keys});
+    try{
+        expect(driver.getItem('stored')).toBe('value');expect(keys).not.toHaveBeenCalled();
+        expect(driver.getItem('missing')).toBeNull();expect(driver.getItem('empty')).toBe('');
+        vi.stubGlobal('wx',undefined);
+        expect(driver.getItem('empty')).toBe('');
+    }finally{vi.unstubAllGlobals();}
+});
 
 interface SaveData {
     name: string;

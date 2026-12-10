@@ -20,8 +20,12 @@ export interface UIViewSession {
     readonly lifetime: LifetimeScope;
     readonly bindData: UIBindings["bindData"];
     readonly bindRedDot: UIBindings["bindRedDot"];
+    /** 登记本次展示的原始异步任务；离场/注销等待其结束，回写仍需检查token。也可在同步cleanup中登记释放任务。 */
+    track<T>(operation: Promise<T>): Promise<T>;
     /** 子 UI 继承当前宿主，其生命周期不能超出本次展示。 */
     show<TArgs, TView extends Laya.GWidget>(route: UIViewRoute<TArgs, TView>, args: NoInfer<TArgs>, options?: UIShowOptions): Promise<TView>;
     show<TArgs>(route: string, args: TArgs, options?: UIShowOptions): Promise<Laya.GWidget>;
+    /** 取消当前会话正在加载的该路由，并关闭已展示的直接子窗口。 */
+    closeChildren(routeId: string): void;
     close(): void;
 }

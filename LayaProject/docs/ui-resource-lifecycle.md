@@ -28,12 +28,18 @@ itemRenderer 每次完整刷新稳定 ID、文字、图片与状态；行换身�
 
 ## 3.4.1 兼容修复及依据
 
-源码与真实已绘制图片交替测试发现两处引擎行为：
+框架为 LayaAir 3.4.1 提供以下兼容修复。
 
 1. `ImageRenderer` 直接换纹理时自行调整引用，`DrawTextureCmd.texture` setter 又调整一次。UIDynamicImage 在不同 URL 间先清空旧 src，让原生命令回收后再设置新 src，避免重复增减。相同 URL 不重复加载，晚到防护仍由 GLoader 承担。
 2. Web 渲染单元池 recover 后保留 ShaderData 纹理及 owner 引用，导致 AtlasResource 已销毁但底层 bitmap 仍存活。`LayaGraphicsCleanup` 只在 `LayaEnv.version === "3.4.1"` 且存在对应 Web 后端导出时安装修复，用原生 ShaderData.setTexture(null) 平衡引用并清空已归还单元的 owner 字段；继续使用原生池的分配、容量与复用。服务首先启动、最后停止，并恢复自己安装的方法。
 
-第二项是已验证缺陷所需的局部兼容例外，涉及引擎导出但未列入 d.ts 的内部池；接口收敛在一个文件，不修改 SDK、不改私有引用计数。升级引擎时必须重新审核，其他版本自动跳过。Native 等后端未验证，不把 Web 结果推广到所有平台。
+3. 待提交图元延迟到下一帧归还，重新检查受影响的离屏缓存，并在实际绘制完成后清除渲染列表的无效尾项。命令恢复上下文时丢弃已销毁的离屏目标，仍恢复有效目标和视口。
+
+4. 原生 AtlasLoader 为每个图集创建独立的页 Texture，底层 bitmap 继续由 Loader 共享。带显式预载的 Prefab 实例持有自己的依赖，销毁实例后释放。默认加载器的兼容代码在 Startup 加载前安装。
+
+5. 场景退出和停机在销毁及提交稳定后执行原生 GC，并回收已归还的空闲 2D 渲染目标。若一个 Scene 内切换功能，功能 owner 可在完成同样的收尾后调用 `lx.scenes.collectReleasedResources()`。
+
+兼容代码依赖固定版本的 WebGL 引擎行为。升级引擎时需复查源码与专项探针。
 
 依据固定官方 commit `f368b43098fe6bde7b961546114e71907c5f8a98`：[ImageRenderer](https://github.com/layabox/LayaAir/blob/f368b43098fe6bde7b961546114e71907c5f8a98/src/layaAir/laya/ui2/ImageRenderer.ts)、[DrawTextureCmd](https://github.com/layabox/LayaAir/blob/f368b43098fe6bde7b961546114e71907c5f8a98/src/layaAir/laya/display/cmd/DrawTextureCmd.ts)、[WebGraphicsOp2DRuntimeBuffers](https://github.com/layabox/LayaAir/blob/f368b43098fe6bde7b961546114e71907c5f8a98/src/layaAir/laya/RenderDriver/RenderModuleData/WebModuleData/2D/WebGraphicsOp2DRuntimeBuffers.ts)。`check:engine-source` 同时核对安装引擎对应源码哈希。
 
@@ -41,7 +47,7 @@ itemRenderer 每次完整刷新稳定 ID、文字、图片与状态；行换身�
 
 当前真实引擎专项：`tests/game/logic/ui-resources.browser.mjs`。覆盖普通图、按钮 icon、九宫格、图集动画反复换图、共享 owner、重复 destroy；虚拟/循环列表 6 轮、144 次滚动刷新；慢图片销毁、旧请求晚到、慢图集销毁、bind 加载中关闭、场景退出同时存在待加载 UI 与 Prefab 借用。
 
-断言原生 atlas 引用、底层 `bitmap.destroyed`、池创建次数与 pending、旧视图不得回写，不能只检查 Texture 包装对象或某一帧的内存统计。GC 后再次创建 Prefab 要重新通过 Loader 获取，JavaScript 变量本身不构成 Laya Resource 引用。
+断言原生 atlas 引用、底层 `bitmap.destroyed`、池创建次数与 pending，以及旧视图无法回写。GC 后再次创建 Prefab 要重新通过 Loader 获取，JavaScript 变量本身不构成 Laya Resource 引用。
 
 ```sh
 npm run check:engine-source
@@ -49,6 +55,8 @@ npm run test:headless -- --suite targeted --probe tests/game/logic/ui-resources.
 ```
 
 同轮构建输入未变时用 `node tools/test-browser.mjs --suite targeted --probe tests/game/logic/ui-resources.browser.mjs` 复用构建。结果是 Windows Headless Chromium / SwiftShader 下的引用与生命周期证明；长时间 heap 曲线、macOS、小游戏和 Native 真机仍需对应环境实测。框架现已统一补齐缺失的宿主取消能力，并在移除 AbortController/AbortSignal/DOMException 后复测全部 13 类资源路径，见 [平台兼容性修复](platform-compatibility-review.md)；这仍不能替代目标设备验收。IAP 是另一个接入边界，目前默认实现为 unsupported。
+
+商业项目中发现的渲染与资源问题可复用当轮 Web 构建运行 `node tools/test-browser.mjs --suite targeted --probe tests/framework/production-compatibility.browser.mjs`。探针覆盖共享底图、Prefab 实例依赖、渲染目标池、屏幕与离屏提交、已销毁目标的恢复、原生按钮输入及 Web 平台存储。
 
 ## World 退出与后登记内容
 

@@ -10,18 +10,31 @@ function engine(links: (string | (Laya.ILoadURL & { preload?: boolean }))[] = ["
         load(task: unknown) { return this._load(api, task, {}, false); }
         protected _load(..._args: unknown[]): Promise<unknown> { throw new Error("Unpatched loader"); }
     }
+    class Resource {
+        dependencies: unknown[] = [];
+        destroyed = false;
+        addDeps(deps: unknown[]) { this.dependencies.push(...deps); }
+        destroy() { this.destroyed = true; this.dependencies.length = 0; }
+    }
+    class Script {}
+    class Instance {
+        component?: { resources: Resource; onDestroy(): void };
+        getComponent() { return this.component; }
+        addComponent(type: new () => NonNullable<Instance["component"]>) { return this.component = new type(); }
+    }
     class PrefabImpl {
         fromDCC = false;
         dependencies: unknown[] = [];
         constructor(...args: unknown[]) { createPrefab(...args); }
         onLoad() {}
         addDeps(deps: unknown[]) { this.dependencies = deps; }
+        create() { return new Instance(); }
     }
     const registry = new Map<string, typeof HierarchyLoader>(["lh", "ls", "scene", "prefab"].map(ext => [ext, HierarchyLoader]));
     const registerLoader = vi.fn((exts: string[], ctor: typeof HierarchyLoader) => {
         for (const ext of exts) registry.set(ext, ctor);
     });
-    vi.stubGlobal("Laya", { LayaEnv: { version: "3.4.1" }, HierarchyLoader, PrefabImpl,
+    vi.stubGlobal("Laya", { LayaEnv: { version: "3.4.1" }, HierarchyLoader, PrefabImpl, Resource, Script,
         URL: { getPath: () => "assets/" }, Loader: { HIERARCHY: "HIERARCHY", registerLoader,
             getURLInfo: (url: string) => ({ loaderType: registry.get(url.split(".").pop()!) }) } });
     const load = vi.fn(async (batch: unknown[]) => batch.map(() => ({ valid: true })));
@@ -62,6 +75,19 @@ describe("hierarchy dependency validation", () => {
         const empty = engine([]);
         installHierarchyDependencyValidation();
         await expect(new (empty.registry.get("lh")!)().load(empty.task)).resolves.toBeInstanceOf(empty.PrefabImpl);
+    });
+
+    it("每个活实例各自持有显式预载，销毁一个不会释放其他实例的持有关系", async () => {
+        const env = engine([{url:"preview.atlas",preload:true},"static.png"]);
+        installHierarchyDependencyValidation();
+        const prefab = await new (env.registry.get("lh")!)().load(env.task) as InstanceType<typeof env.PrefabImpl>;
+        const first=prefab.create().component!, second=prefab.create().component!;
+        expect(first.resources.dependencies).toEqual([prefab.dependencies[0]]);
+        first.onDestroy();
+        expect(first.resources.destroyed).toBe(true);
+        expect(second.resources.dependencies).toEqual([prefab.dependencies[0]]);
+        second.onDestroy();
+        expect(second.resources.destroyed).toBe(true);
     });
 
     it("is idempotent and leaves custom loaders and other engine versions untouched", () => {

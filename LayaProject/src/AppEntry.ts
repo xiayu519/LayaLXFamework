@@ -1,5 +1,6 @@
 import { lx } from "./framework/lx";
 import { logger } from "./framework/application/diagnostics/Logger";
+import { installAtlasPageOwnership } from "./framework/infrastructure/content/AtlasPageOwnership";
 import { installHierarchyDependencyValidation } from "./framework/infrastructure/content/HierarchyDependencyValidation";
 import { GameApplication, StartupScene } from "./game/bootstrap/GameStartup";
 
@@ -24,6 +25,7 @@ export class AppEntry {
     }
 
     private static async startApplication(): Promise<void> {
+        installAtlasPageOwnership();
         installHierarchyDependencyValidation();
         this.failedStartup?.destroy();
         this.failedStartup = undefined;

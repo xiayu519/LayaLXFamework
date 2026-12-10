@@ -1,8 +1,5 @@
-export interface StorageDriver {
-    getItem(key: string): string | null;
-    setItem(key: string, value: string): void;
-    removeItem(key: string): void;
-}
+import type { StorageDriver } from "../../domain/state/StorageDriver";
+export type { StorageDriver } from "../../domain/state/StorageDriver";
 
 export interface SaveSchema<T> {
     readonly key: string;
@@ -185,9 +182,15 @@ export class SaveStore<T> {
     }
 }
 
+/** 兼容既有显式调用方。新应用使用 lx.storageDriver 取得本次启动选定的驱动。 */
 export class LayaLocalStorageDriver implements StorageDriver {
     public getItem(key: string): string | null {
-        return Laya.LocalStorage.getItem(key);
+        const value=Laya.LocalStorage.getItem(key);
+        if(value!=="")return value??null;
+        // 微信的 getStorageSync 在键不存在时也返回空串。保留实际写入的空串供损坏恢复。
+        const wx=(globalThis as typeof globalThis & {wx?:{getStorageInfoSync?():{keys:string[]}}}).wx;
+        if(wx?.getStorageInfoSync && !wx.getStorageInfoSync().keys.includes(key))return null;
+        return value;
     }
 
     public setItem(key: string, value: string): void {

@@ -1,5 +1,6 @@
 import type { AppService } from "../application/lifecycle/AppService";
 import type { AppBootstrap } from "./AppBootstrap";
+import { collectReleasedSceneResources } from "../presentation/scene/collectReleasedSceneResources";
 
 export interface RuntimeCleanupParticipant {
     readonly name: string;
@@ -101,7 +102,7 @@ export class ResourceCleanup implements AppService {
         }
         this.gcState = safeToCollect ? "requested" : "skipped";
         if (safeToCollect) {
-            await this.collectCleanup(errors, () => Laya.Scene.gc());
+            await this.collectCleanup(errors, collectReleasedSceneResources);
         }
         if (errors.length > 0) {
             throw new ResourceCleanupError([...errors], [...this.pending]);

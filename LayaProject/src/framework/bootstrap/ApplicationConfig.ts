@@ -2,6 +2,7 @@ import type { BootstrapOptions } from "./AppBootstrap";
 import type { ContentEntry } from "../infrastructure/content/ContentCatalog";
 import type { DataEntry } from "../application/data/DataRegistry";
 import type { PlatformService } from "../platform/PlatformService";
+import type { StorageDriver } from "../domain/state/StorageDriver";
 import type { PurchaseConfig } from "../domain/purchase/PurchaseContracts";
 import type { HttpTransport } from "../infrastructure/network/HttpTransport";
 import type { UIRouter } from "../presentation/ui/UIRouter";
@@ -15,6 +16,10 @@ export interface ApplicationConfig {
     readonly initialWorld?: string;
     readonly lifecycle?: BootstrapOptions & { readonly pendingLoadTimeoutMs?: number };
     readonly platform?: PlatformService;
+    /** 由本次应用启动的设置、购买恢复和业务持久化共用。 */
+    readonly storageDriver?: StorageDriver;
+    /** 为使用原生 CLICK 绑定的按钮补充按压反馈。 */
+    readonly uiPressFeedback?: boolean;
     readonly purchase?: PurchaseConfig;
     readonly http?: HttpTransport;
     createSceneLoadingPresenter?(ui: UIRouter): SceneLoadingPresenter;

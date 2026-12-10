@@ -4,6 +4,7 @@ import {
     type SceneLoadingPresenter, type SceneTransitionProgress,
 } from "./SceneFlow";
 import type { BaseGameScene } from "./BaseGameScene";
+import { collectReleasedSceneResources } from "./collectReleasedSceneResources";
 
 interface SceneRegistration {
     readonly route: SceneRoute<unknown>;
@@ -25,6 +26,8 @@ export class SceneRegistryCleanupError extends Error {
 
 /** 持有原生场景；各路由注册项拥有独立的切换生命周期。 */
 export class SceneRegistry {
+    /** 同一 Scene 内的功能退出并完成异步销毁时使用。 */
+    public readonly collectReleasedResources = collectReleasedSceneResources;
     private readonly entries = new Map<string, SceneRegistration>();
     private readonly pending = new Set<Promise<unknown>>();
     private readonly loading = new Map<SceneRegistration, SceneTransitionProgress>();
@@ -273,7 +276,7 @@ export class SceneRegistry {
             if (this.options.collectGarbage) {
                 this.options.collectGarbage();
             } else {
-                Laya.Scene.gc();
+                this.collectReleasedResources();
             }
         } catch (error) {
             owner.failure = new SceneRegistryCleanupError([error]);

@@ -705,6 +705,29 @@ describe("SceneUI", () => {
         router.dispose();
     });
 
+    it("waits for tasks started after binding and cleanup tasks registered during disposal",async()=>{
+        const {router}=createRouter(),work=deferred<number>(),release=deferred<void>();let session!:UIViewSession;
+        const route=router.registerView(viewRoute("tracked",(_target,_args,value)=>{session=value;value.lifetime.defer(()=>{void value.track(release.promise);});}));
+        const scene=router.createSceneUI(new TestView());await scene.show(route,"value");
+        const original=session.track(work.promise);scene.dispose();let drained=false;
+        const waiting=router.waitForPendingLoads().then(()=>{drained=true;});await Promise.resolve();expect(drained).toBe(false);
+        work.resolve(17);expect(await original).toBe(17);await Promise.resolve();expect(drained).toBe(false);
+        expect(session.token.commit(()=>{throw new Error("Stale view callback ran.");})).toBe(false);
+        release.resolve();await waiting;expect(drained).toBe(true);router.dispose();
+    });
+
+    it("tracks rejected owner tasks through route removal without waiting for unrelated routes",async()=>{
+        const {router}=createRouter(),other=deferred<void>();let session!:UIViewSession,otherSession!:UIViewSession,reject!:(reason:Error)=>void;
+        const first=new Promise<void>((_resolve,fail)=>{reject=fail;});
+        const route=router.registerView(viewRoute("tracked",(_target,_args,value)=>{session=value;}));
+        const otherRoute=router.registerView(viewRoute("other",(_target,_args,value)=>{otherSession=value;}));
+        const scene=router.createSceneUI(new TestView());await scene.show(route,"one");await scene.show(otherRoute,"two");
+        const rejected=expect(session.track(first)).rejects.toThrow("resource failure");const unrelated=otherSession.track(other.promise);
+        let removed=false;const removal=router.unregisterView(route).then(()=>{removed=true;});await Promise.resolve();expect(removed).toBe(false);
+        reject(new Error("resource failure"));await rejected;await removal;expect(removed).toBe(true);expect(otherSession.token.isCurrent()).toBe(true);
+        other.resolve();await unrelated;scene.dispose();router.dispose();
+    });
+
     it("cleans both visible and retained layout subscriptions when the scope is disposed", async () => {
         const { router, layout } = createRouter();
         const route = router.registerView(configured(viewRoute("page"), { retention: "hide" }));
@@ -828,6 +851,18 @@ describe("SceneUI", () => {
 });
 
 describe("SceneUI owner and cleanup boundaries", () => {
+    it("保留打开原始异常及后续销毁异常，恢复后可再次清理", async () => {
+        const {router}=createRouter(),scene=router.createSceneUI(new TestView()),original=new Error('original activation failure'),cleanup=new Error('recursive activation cleanup');
+        const lower=await scene.show(router.registerView(viewRoute('stable')), 'old');
+        let failedView!:TestView;
+        const failed=router.registerView(viewRoute('bad-open',(view)=>{
+            failedView=view;const destroy=view.destroy.bind(view);let first=true;
+            view.destroy=()=>{if(first){first=false;throw cleanup;}destroy();};throw original;
+        }));
+        await expect(scene.show(failed,'new')).rejects.toMatchObject({message:expect.stringContaining('original activation failure'),cause:original,cleanupError:{errors:[cleanup]}});
+        expect(lower.destroyed).toBe(false);expect(failedView.destroyed).toBe(false);
+        scene.close(failed.id);expect(failedView.destroyed).toBe(true);router.dispose();
+    });
     it("waits for successful binding before replacing and keeps the old page on failure", async () => {
         const { router } = createRouter();
         const scene = router.createSceneUI(new TestView());
@@ -1009,6 +1044,25 @@ describe("SceneUI owner and cleanup boundaries", () => {
         scene.close(parent.id);
         expect(currentChild.destroyed).toBe(true);
         expect(scene.snapshot().pendingRequests).toHaveLength(0);
+        router.dispose();
+    });
+
+    it("保留父窗口时能按路由取消在途子窗口且不碰其他宿主",async()=>{
+        const {router}=createRouter(),sessions=new Map<string,UIViewSession>();
+        const parent=router.registerView(configured(viewRoute("parent",(_view,args,session)=>{sessions.set(args,session);}),{multiplicity:"multiple",openMode:"stack"}));
+        const child=router.registerView(popupRoute("promotion"));
+        const scene=router.createSceneUI(new TestView());
+        await scene.show(parent,"city");await scene.show(parent,"other");
+        const city=sessions.get("city")!,other=sessions.get("other")!;
+        const unaffected=await other.show(child,"open");
+        const delayed=deferred<FakePrefab>();load.mockReturnValueOnce(delayed.promise);
+        const loading=city.show(child,"late"),cancelled=expect(loading).rejects.toThrow("cancelled");
+        city.closeChildren(child.id);await cancelled;
+        const prefab=new FakePrefab(()=>new TestView());delayed.resolve(prefab);await scene.waitForPendingLoads();
+        expect(prefab.create).not.toHaveBeenCalled();
+        expect(city.token.isCurrent()).toBe(true);expect(unaffected.destroyed).toBe(false);
+        const reopened=await city.show(child,"return");city.closeChildren(child.id);
+        expect(reopened.destroyed).toBe(true);expect(unaffected.destroyed).toBe(false);
         router.dispose();
     });
 

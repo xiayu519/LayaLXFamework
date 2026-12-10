@@ -1,4 +1,5 @@
 import { createAbortController } from "../../application/lifecycle/createAbortController";
+import { collectReleasedSceneResources } from "./collectReleasedSceneResources";
 import {
     BaseGameScene,
     SceneLifecycleCleanupError,
@@ -387,7 +388,7 @@ export class SceneFlow {
             if (this.options.collectGarbage) {
                 this.options.collectGarbage();
             } else {
-                Laya.Scene.gc();
+                collectReleasedSceneResources();
             }
         }
     }

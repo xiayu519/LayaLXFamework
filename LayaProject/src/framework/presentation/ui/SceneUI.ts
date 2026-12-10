@@ -98,16 +98,20 @@ export class SceneUI {
             this.closeRecord(record);
         } else {
             // 路由 ID 定位场景持有的实例；嵌套实例通过其会话或具体界面对象定位。
-            this.sceneOwner.requests.cancel(routeId);
-            const errors: unknown[] = [];
-            for (const record of [...this.sceneOwner.records]) {
-                if (record.route.id === routeId) {
-                    attempt(errors, () => this.closeRecord(record));
-                }
+            this.closeOwned(this.sceneOwner,routeId);
+        }
+    }
+
+    private closeOwned(owner: UIViewOwner, routeId: string): void {
+        owner.requests.cancel(routeId);
+        const errors: unknown[] = [];
+        for (const record of [...owner.records]) {
+            if (record.route.id === routeId) {
+                attempt(errors, () => this.closeRecord(record));
             }
-            if (errors.length) {
-                throw new LifetimeCleanupError(errors);
-            }
+        }
+        if (errors.length) {
+            throw new LifetimeCleanupError(errors);
         }
     }
 
@@ -323,8 +327,14 @@ export class SceneUI {
         const target = record;
         const session: UIViewSession = {
             ui: this, token, lifetime, bindData: bindings.bindData.bind(bindings), bindRedDot: bindings.bindRedDot.bind(bindings),
+            track: operation => this.track(route, presentation, operation),
             show: ((child: string | UIViewRoute<unknown>, childArgs: unknown, options?: UIShowOptions) =>
                 this.showOwned(presentation, child, childArgs, options)) as UIViewSession["show"],
+            closeChildren: routeId => {
+                if (token.isCurrent()) {
+                    this.closeOwned(presentation, routeId);
+                }
+            },
             close: () => {
                 if (token.isCurrent()) {
                     this.closeRecord(target);
@@ -355,7 +365,11 @@ export class SceneUI {
             return record.view;
         } catch (error) {
             if (record.presentation === presentation) {
-                this.destroyView(record);
+                try { this.destroyView(record); }
+                catch (cleanupError) {
+                    // 激活/绑定失败后清理也可能失败；必须保留最先的异常供定位，不能被清理错误覆盖。
+                    throw Object.assign(new Error(`UI '${route.id}' failed to open: ${String(error)}; cleanup also failed.`), {cause:error,cleanupError});
+                }
             }
             if (signal.aborted) {
                 throw new BindingCancelledError();
@@ -392,7 +406,10 @@ export class SceneUI {
             owner.records.add(record);
             return record;
         } catch (error) {
-            view?.destroy();
+            try { view?.destroy(); }
+            catch (cleanupError) {
+                throw Object.assign(new Error(`UI '${route.id}' failed to create: ${String(error)}; cleanup also failed.`), {cause:error,cleanupError});
+            }
             throw error;
         }
     }

@@ -52,6 +52,23 @@ const stage = new FakeStage();
 afterEach(() => vi.unstubAllGlobals());
 
 describe("UILayoutService", () => {
+    it("按 Canvas 强制旋转方向换算非对称裁边，并保持无裁边的全舞台范围",async()=>{
+        const {UILayoutService}=await import("../../src/framework/presentation/ui/UILayoutService");
+        const device={width:1000,height:500,safeArea:{x:100,y:25,width:800,height:425}};
+        for(const [angle,expected] of [
+            [-90,{x:50,y:100,width:425,height:800}],
+            [90,{x:25,y:100,width:425,height:800}],
+            [0,{x:50,y:50,width:400,height:850}],
+        ] as const){
+            vi.stubGlobal("Laya",{GRoot:{inst:root},stage:{width:500,height:1000,canvasDegree:angle}});
+            const layout=new UILayoutService(createPlatform(device));
+            layout.refresh();
+            const actual=layout.snapshot().safeArea;
+            for(const key of ['x','y','width','height'] as const)expect(actual[key]).toBeCloseTo(expected[key],8);
+            const full=new UILayoutService(createPlatform({width:1000,height:500,safeArea:{x:0,y:0,width:1000,height:500}}));
+            full.refresh();expect(full.snapshot().safeArea).toEqual({x:0,y:0,width:500,height:1000});
+        }
+    });
     it("rolls back a subscription when its initial callback fails", async () => {
         root.width = stage.width = 720;
         root.height = stage.height = 1280;
