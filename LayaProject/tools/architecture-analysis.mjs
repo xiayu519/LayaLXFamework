@@ -74,7 +74,7 @@ export function analyzeModuleDependencies(fileName, source, compilerOptions, hos
         ts.forEachChild(node, visit);
     };
     visit(sourceFile);
-    return { dependencies, diagnostics };
+    return { dependencies, diagnostics, sourceFile };
 }
 
 export function findDependencyCycles(graph) {

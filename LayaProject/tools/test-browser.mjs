@@ -12,6 +12,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WebSocket } from "ws";
+import { runUIAudit } from "./browser-ui-audit.mjs";
 import { runFrameworkProbes } from "./browser-framework-probes.mjs";
 import { handleResourceFixture } from "./browser-resource-fixtures.mjs";
 import { attachWebSocketProbe, handleNetworkProbe, runNetworkProbes } from "./browser-network-probes.mjs";
@@ -22,6 +23,8 @@ const environmentGuide = "../Books/LXFamework-Environment.md";
 const releaseRoot = join(projectRoot, "release", "web");
 const performanceSettings = JSON.parse(readFileSync(join(projectRoot, "settings", "PerformanceBudgets.json"), "utf8"));
 const headlessValidation = JSON.parse(readFileSync(join(projectRoot, "settings", "HeadlessValidation.json"), "utf8"));
+// 旧配置可通过当前可见路由定位宿主。新配置可显式消除多场景同名路由的歧义。
+headlessValidation.uiProbe.loadingRouteId ??= "lx.scene-loading";
 const resourceLayout = JSON.parse(readFileSync(join(projectRoot, "settings", "ResourceLayout.json"), "utf8"));
 const probeOptions = parseBrowserOptions(process.argv.slice(2));
 const extraProbe = probeOptions.probe
@@ -165,6 +168,7 @@ try {
     let runtimeState;
     try {
         runtimeState = await waitForRuntime(cdp, 20_000);
+        headlessValidation.uiProbe.sceneId ??= runtimeState.sceneId;
     } catch (error) {
         const evidence = consoleLines.concat(consoleErrors, runtimeErrors, failedRequests).join(" | ");
         throw new Error(`${error instanceof Error ? error.message : String(error)}; browser evidence: ${evidence || "none"}`);
@@ -211,9 +215,9 @@ try {
     if (entryLifecycle.exceptionDetails || entryLifecycle.result?.value !== true) {
         throw new Error(`native entry must survive scene destruction and repeated startup: ${JSON.stringify(entryLifecycle)}`);
     }
-    const runBuiltin = async (probe) => {
+    const runBuiltin = async (probe, mode = "all") => {
         const result = await cdp.send("Runtime.evaluate", {
-            expression: `(${probe.toString()})(${JSON.stringify(headlessValidation)})`,
+            expression: `(${probe.toString()})(${JSON.stringify(headlessValidation)},${JSON.stringify(mode)})`,
             awaitPromise: true, returnByValue: true,
         });
         if (result.exceptionDetails) {
@@ -243,7 +247,11 @@ try {
     const completedProbes = await runSelectedBrowserProbes(probeOptions, {
         lifecycle: () => runEngineLifecycleProbes(cdp),
         network: () => runBuiltin(runNetworkProbes),
-        framework: () => runBuiltin(runFrameworkProbes),
+        framework: async () => {
+            await runBuiltin(runFrameworkProbes);
+            const mode = process.env.LX_UI_AUDIT_MODE;
+            await runBuiltin(runUIAudit, ["interaction", "lifecycle"].includes(mode) ? mode : "all");
+        },
         targeted: runExtra,
     });
     const shutdown = await cdp.send("Runtime.evaluate", {
@@ -256,13 +264,15 @@ try {
                 pool: globalThis.lx.pool,
                 audio: globalThis.lx.audio,
             };
+            globalThis.lx.performance.sampleFrames();
             await globalThis.lx.stop();
             const state = globalThis.lx.snapshot();
             let networkStopped = false;
             try { globalThis.lx.network.socket; } catch { networkStopped = true; }
             return {
                 ready: globalThis.lx.ready,
-                rootStopped: state.bootstrap.state === "stopped",
+                rootStopped: state.bootstrap.state === "stopped" && globalThis.lx.performance.activeSamples === 0
+                    && !state.rewardedVideo.busy && state.diagnostics.at(-1)?.stage === "stopped",
                 worlds: state.worlds.worlds.length,
                 pending: state.bootstrap.pending.length + state.pendingCleanup.length
                     + state.worlds.pendingLoads + state.scenes.pendingTransitions + state.ui.nativeLoads,
@@ -446,15 +456,15 @@ async function runEngineLifecycleProbes(cdp) {
                 "the reused tip to finish",
             );
 
-            const sceneUI = globalThis.lx.scenes.get("examples.lobby")?.ui;
+            const sceneUI = globalThis.lx.scenes.get(validation.uiProbe.sceneId)?.ui;
             const statusInfo = sceneUI?.snapshot().views
                 .find((entry) => entry.routeId === validation.uiProbe.baseRouteId);
             if (!statusInfo) throw new Error("Scene status view was not available for the UI probe.");
             // 启动流程持有独立进度界面；此测试显式加载已注册的应用窗口。
             const loadingWindow = globalThis.lx.ui.snapshot().managed
-                .find((entry) => entry.routeId === "lx.scene-loading")?.window
-                ?? await globalThis.lx.ui.show("lx.scene-loading", { phase: "ready", scene: 1, resources: 1, overall: 1 });
-            globalThis.lx.ui.close("lx.scene-loading", loadingWindow);
+                .find((entry) => entry.routeId === validation.uiProbe.loadingRouteId)?.window
+                ?? await globalThis.lx.ui.show(validation.uiProbe.loadingRouteId, { phase: "ready", scene: 1, resources: 1, overall: 1 });
+            globalThis.lx.ui.close(validation.uiProbe.loadingRouteId, loadingWindow);
             const BaseWindow = Object.getPrototypeOf(loadingWindow.constructor);
             const ProbeWindow = class extends BaseWindow { onBind() {} };
             const routeId = "__lx_headless_modal";
@@ -711,6 +721,7 @@ async function waitForRuntime(cdp, timeoutMs) {
                     : null;
                 let render = null;
                 let ownershipReady = false;
+                let sceneId = validation.uiProbe.sceneId;
                 if (ready) {
                     const sample = globalThis.lx.performance.capture();
                     if (sample.statisticsReady) {
@@ -718,7 +729,14 @@ async function waitForRuntime(cdp, timeoutMs) {
                     }
                     const ui = globalThis.lx.ui.snapshot();
                     const expectedRoute = validation.uiProbe?.baseRouteId;
-                    const sceneUI = globalThis.lx.scenes.get("examples.lobby")?.ui;
+                    if (!sceneId) {
+                        const registry = globalThis.lx.scenes;
+                        const matches = registry.snapshot().scenes.filter(row => row.loaded && !row.unloading
+                            && registry.get(row.routeId)?.ui?.snapshot().views.some(view =>
+                                view.routeId === expectedRoute && view.visible));
+                        if (matches.length === 1) sceneId = matches[0].routeId;
+                    }
+                    const sceneUI = sceneId && globalThis.lx.scenes.get(sceneId)?.ui;
                     const statusView = sceneUI?.snapshot().views
                         .find((entry) => entry.routeId === expectedRoute);
                     ownershipReady = (!expectedRoute
@@ -747,7 +765,7 @@ async function waitForRuntime(cdp, timeoutMs) {
                         && Number.isFinite(render.drawCalls2D)
                         && Number.isFinite(render.drawCalls)
                         && Number.isFinite(render.triangles),
-                    ownershipReady,
+                    ownershipReady, sceneId,
                     render,
                     statusText: statusText ?? null,
                     title: document.title,
@@ -766,6 +784,7 @@ async function waitForRuntime(cdp, timeoutMs) {
             && state?.configReady
             && state?.tablesReady
             && state?.performanceReady
+            && state?.ownershipReady
             && (!headlessValidation.status || state?.statusText === headlessValidation.status.expected)) {
             return state;
         }

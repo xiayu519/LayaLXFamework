@@ -22,7 +22,8 @@ export interface UIViewPresentation extends UIViewOwner {
 
 export interface UIViewRecord {
     readonly route: UIViewRoute<unknown>;
-    readonly settings: UIViewSettings;
+    readonly defaults: UIViewSettings;
+    settings: UIViewSettings;
     readonly view: Laya.GWidget;
     readonly owner: UIViewOwner;
     readonly guard: AsyncBindingGuard;

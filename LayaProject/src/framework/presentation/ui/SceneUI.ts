@@ -3,13 +3,14 @@ import { LifetimeCleanupError, LifetimeScope } from "../../application/lifecycle
 import { AsyncBindingGuard, awaitBinding, BindingCancelledError } from "../../application/ui/AsyncBindingGuard";
 import type { UIHostRect, UILayoutService, UILayoutSnapshot } from "./UILayoutService";
 import { UIRequestTracker, type UIRequest } from "./UIRequestTracker";
-import type { UIRouter, UIShowOptions } from "./UIRouter";
-import type { UIViewRoute, UIViewSession } from "./UIViewRoute";
+import type { UIRouter } from "./UIRouter";
+import type { UIViewRoute, UIViewSession, UIViewShowOptions } from "./UIViewRoute";
 import { UIBindings } from "./UIBindings";
 import { UIPopupTransition } from "./UIPopupTransition";
 import type { UIViewOwner, UIViewRecord, UIViewPresentation } from "./UIViewLifetime";
 import { UIViewLifecycle, type UIViewSettings } from "./UIViewLifecycle";
 import { applyLayerOrder, syncDisplayOrder } from "./UILayerOrder";
+import { fitModalMask, insideMaskContent } from "./UIMaskPolicy";
 import { UILayer } from "./UILayer";
 
 type ViewRoute = UIViewRoute<unknown>;
@@ -36,6 +37,8 @@ export class SceneUI {
         private readonly onDisposed: (scope: SceneUI) => void) {
         this.unsubscribeLayout = layout.subscribe(() => this.applyLayout());
     }
+
+    public get isDisposed(): boolean { return this.disposed; }
 
     public get redDots(): UIRouter["redDots"] {
         return this.application.redDots;
@@ -75,11 +78,11 @@ export class SceneUI {
         }
     }
 
-    public show<TArgs, TView extends Laya.GWidget>(route: UIViewRoute<TArgs, TView>, args: NoInfer<TArgs>, options?: UIShowOptions): Promise<TView>;
+    public show<TArgs, TView extends Laya.GWidget>(route: UIViewRoute<TArgs, TView>, args: NoInfer<TArgs>, options?: UIViewShowOptions): Promise<TView>;
 
-    public show<TArgs>(route: string, args: TArgs, options?: UIShowOptions): Promise<Laya.GWidget>;
+    public show<TArgs>(route: string, args: TArgs, options?: UIViewShowOptions): Promise<Laya.GWidget>;
 
-    public show<TArgs>(route: string | UIViewRoute<TArgs>, args: TArgs, options: UIShowOptions = {}): Promise<Laya.GWidget> {
+    public show<TArgs>(route: string | UIViewRoute<TArgs>, args: TArgs, options: UIViewShowOptions = {}): Promise<Laya.GWidget> {
         this.requireActive();
         return this.showOwned(this.sceneOwner, route, args, options);
     }
@@ -209,7 +212,7 @@ export class SceneUI {
     }
 
     private showOwned<TArgs>(owner: UIViewOwner, route: string | UIViewRoute<TArgs>, args: TArgs,
-        options: UIShowOptions = {}): Promise<Laya.GWidget> {
+        options: UIViewShowOptions = {}): Promise<Laya.GWidget> {
         if (!ownerAlive(owner) || this.disposed || this.root.destroyed || options.signal?.aborted) {
             return Promise.reject(new BindingCancelledError());
         }
@@ -221,6 +224,11 @@ export class SceneUI {
         if (typeof route !== "string" && route !== registered) {
             throw new Error(`UI route '${id}' is not registered.`);
         }
+        const { modal, closeOnMaskClick } = options;
+        if ((modal !== undefined && typeof modal !== "boolean")
+            || (closeOnMaskClick !== undefined && typeof closeOnMaskClick !== "boolean")) {
+            throw new TypeError("Scene modal options must be booleans.");
+        }
         // 首次加载尚未读到资源配置的多实例策略，不能取消其他并发请求。
         if (this.settings.get(registered)?.multiplicity === "singleton") {
             owner.requests.cancel(id);
@@ -231,7 +239,7 @@ export class SceneUI {
         let start!: () => void;
         const operation = new Promise<Laya.GWidget>((resolve, reject) => {
             start = () => {
-                void this.showView(owner, registered, args, request, order).then(resolve, reject);
+                void this.showView(owner, registered, args, request, order, { modal, closeOnMaskClick }).then(resolve, reject);
             };
         }).finally(() => {
             owner.pending.delete(request);
@@ -250,7 +258,8 @@ export class SceneUI {
         return tracked;
     }
 
-    private async showView(owner: UIViewOwner, route: ViewRoute, args: unknown, request: UIRequest, order: number): Promise<Laya.GWidget> {
+    private async showView(owner: UIViewOwner, route: ViewRoute, args: unknown, request: UIRequest,
+        order: number, options: UIViewShowOptions): Promise<Laya.GWidget> {
         const signal = request.controller.signal;
         let record = this.settings.get(route)?.multiplicity === "multiple" ? undefined
             : [...owner.records].find(item => item.route === route);
@@ -301,6 +310,10 @@ export class SceneUI {
         request.phase = "binding";
         record.initializing = false;
         this.endPresentation(record);
+        const defaults = record.defaults;
+        record.settings = options.modal === undefined && options.closeOnMaskClick === undefined
+            ? defaults : Object.freeze({ ...defaults, modal: options.modal ?? defaults.modal,
+                closeOnMaskClick: options.closeOnMaskClick ?? defaults.closeOnMaskClick });
         const bindings = new UIBindings(record.view, this.application.bindingStore);
         const guarded = record.guard.next(signal);
         const view = record.view;
@@ -328,7 +341,16 @@ export class SceneUI {
         const session: UIViewSession = {
             ui: this, token, lifetime, bindData: bindings.bindData.bind(bindings), bindRedDot: bindings.bindRedDot.bind(bindings),
             track: operation => this.track(route, presentation, operation),
-            show: ((child: string | UIViewRoute<unknown>, childArgs: unknown, options?: UIShowOptions) =>
+            applyAsync: (operation, render) => this.track(route, presentation, operation)
+                .then(value => token.commit(() => render(value))),
+            listen: (source, type, listener) => {
+                token.signal.throwIfAborted();
+                // 独立 caller 避免相同函数在不同窗口之间互相 off。
+                const caller = {};
+                source.on(type, caller, listener);
+                return lifetime.subscribe(() => source.off(type, caller, listener));
+            },
+            show: ((child: string | UIViewRoute<unknown>, childArgs: unknown, options?: UIViewShowOptions) =>
                 this.showOwned(presentation, child, childArgs, options)) as UIViewSession["show"],
             closeChildren: routeId => {
                 if (token.isCurrent()) {
@@ -346,7 +368,7 @@ export class SceneUI {
             record.view.mouseEnabled = true;
             record.view.mouseThrough = record.settings.layout === "center-popup";
             this.requireCurrentPage(record, order);
-            this.layout.applyView(record.view, record.settings.layout, false, this.hostLayout);
+            this.layout.applyView(record.view, record.settings.layout, false, this.hostLayout, record.settings.safeContentMode);
             const binding = this.track(route, owner, Promise.resolve(route.bind
                 ? route.bind(record.view, args, session) : bindRuntime(record.view, args, session)));
             await awaitBinding(binding, token.signal);
@@ -357,7 +379,7 @@ export class SceneUI {
             record.order = order;
             this.root.addChild(record.view);
             this.synchronize();
-            // UIShowOptions.signal 只取消加载；关闭来源页面不能连带取消后继页面。
+            // UIViewShowOptions.signal 只取消加载；关闭来源页面不能连带取消后继页面。
             request.unlink();
             record.shown = true;
             this.replaceLowerPages(record);
@@ -394,7 +416,7 @@ export class SceneUI {
             }
             const settings = observer.settings();
             const record: UIViewRecord = {
-                route, settings, view, owner, guard: new AsyncBindingGuard(), shown: false, initializing: true,
+                route, defaults: settings, settings, view, owner, guard: new AsyncBindingGuard(), shown: false, initializing: true,
                 closing: false, destroying: false, order: 0,
                 transition: settings.layout === "center-popup" ? new UIPopupTransition(view) : undefined
             };
@@ -542,7 +564,8 @@ export class SceneUI {
                 this.mask.graphics.drawRect(0, 0, 1, 1, Laya.UIConfig2.modalLayerColor, null, 0, true);
                 this.mask.on(Laya.Event.CLICK, this, this.onMaskClick);
             }
-            this.mask.pos(0, 0).size(this.root.width, this.root.height);
+            this.mask.alpha = modal.settings.ownMaskVisual ? 0 : 1;
+            fitModalMask(this.mask, this.root, modal.settings.maskScope);
             if (!this.mask.parent) {
                 this.root.addChild(this.mask);
             }
@@ -554,9 +577,10 @@ export class SceneUI {
 
     private onMaskClick(event: Laya.Event): void {
         event.stopPropagation();
-        const top = last(this.visibleRecords());
+        const top = last(this.visibleRecords().filter(item => item.settings.modal || !item.settings.passThroughMask));
         if (this.disposed || !top || top.closing || !top.view.mouseEnabled || !top.settings.modal
-            || !top.settings.closeOnMaskClick) {
+            || !top.settings.closeOnMaskClick
+            || insideMaskContent(top.view.getComponent(UIViewLifecycle)?.maskContent, event)) {
             return;
         }
         this.closeRecord(top);
@@ -624,14 +648,17 @@ export class SceneUI {
             if (record.view.destroyed) {
                 continue;
             }
-            const apply = (): void => this.layout.applyView(record.view, record.settings.layout, false, this.hostLayout);
+            const apply = (): void => this.layout.applyView(record.view, record.settings.layout, false, this.hostLayout, record.settings.safeContentMode);
             if (record.transition) {
                 record.transition.relayout(apply);
             } else {
                 apply();
             }
         }
-        this.mask?.size(width, height);
+        if (this.mask?.parent) {
+            const modal = last(this.visibleRecords().filter(record => record.settings.modal));
+            fitModalMask(this.mask, this.root, modal?.settings.maskScope);
+        }
     }
 
     private track<T>(route: ViewRoute, owner: UIViewOwner, operation: Promise<T>): Promise<T> {

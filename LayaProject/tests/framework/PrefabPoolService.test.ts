@@ -45,6 +45,21 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllGlobals());
 
 describe("PrefabPoolService", () => {
+    it("内存压力只释放空闲节点，保留活跃对象和后续获取能力", async () => {
+        loaderLoad.mockResolvedValue({ create: () => new FakeNode() });
+        const pool = new PrefabPoolService();
+        pool.register({ id: "trim", url: "trim.lh", maxIdle: 3 });
+        const active = await pool.acquire("trim"), idle = await pool.acquire("trim");
+        pool.release("trim", idle);
+        pool.trimIdle();
+        expect(idle.destroyed).toBe(true);
+        expect(active.destroyed).toBe(false);
+        expect(pool.snapshot()[0]).toMatchObject({ idle: 0, active: 1 });
+        pool.release("trim", active);
+        expect(await pool.acquire("trim")).toBe(active);
+        pool.dispose();
+    });
+
     it("cancels one pending owner without cancelling another owner of the shared prefab", async () => {
         let complete!: (value: unknown) => void;
         loaderLoad.mockReturnValue(new Promise(resolve => { complete = resolve; }));

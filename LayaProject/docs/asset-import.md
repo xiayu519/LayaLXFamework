@@ -4,11 +4,13 @@
 
 ## 图片
 
+框架默认使用 PNG 和 JPG/JPEG。项目可使用已验证的其他兼容格式。框架检查保留原图、UUID、分辨率和画质。见[纹理诊断与发布核对](quality-gates.md)。
+
 | 用途 | 源格式 | Laya 导入 |
 | --- | --- | --- |
 | 普通 UI/2D 透明图 | PNG | `textureType=2`、sRGB、PMA、无 mipmap、无 readWrite |
 | 无 Alpha 大背景/照片 | JPG/JPEG | 同为 `textureType=2`，质量以真机观感和包体确定 |
-| 已验证目标平台的普通色彩图 | WebP | 先验证解码与首帧，再作为源格式 |
+| 项目可选兼容格式 | WebP | 使用前在目标平台验证解码、透明边缘与首帧 |
 | 像素风 | PNG | `filterMode=0`，其余遵循普通 2D 规则 |
 | 数据/遮罩图 | PNG | 可关闭 sRGB，但必须加入 `linearTextures` 例外 |
 

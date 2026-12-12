@@ -8,6 +8,8 @@ LayaLXFamework 是基于 **LayaAir 3.4.1** 的 2D 游戏客户端框架，提供
 
 公共 [AGENTS.md](AGENTS.md)、[Skills](.agents/skills/) 和配置在仓库根，从仓库根或 `LayaProject/` 启动均可发现。只按任务读取 Laya 领域知识、运行相关检查，不附带模型评测或项目记忆维护。模型与推理强度由开发者选择。见 [开发工作流](Books/LXFamework-Codex-Workflow.md)。
 
+在 `LayaProject/` 执行 `npm run codex:plan` 查看与当前差异相关的 Skills 和验证项，或指定待修改的路径。执行 `npm run codex:check` 获取检查结果。窗口安全区、生命周期、启动诊断、帧采样、激励视频驱动与双端包体检查见[通用运行时与发布验收](LayaProject/docs/production-workflow.md)。
+
 ## 环境与打开方式
 
 Windows 与 macOS 共用同一框架和工作流。开发人员先按 [开发环境说明](Books/LXFamework-Environment.md) 自行准备本机依赖；仓库和本地工具只检测环境，不安装系统软件。
@@ -359,3 +361,5 @@ npm run game:create -- --name "用户提供的名称" --id english-game-name
 项目按单人开发、单人维护定位，手写代码与配置注释使用中文。AppEntry 显示 Loading，lx 是唯一模块持有者与初始化入口；GameApplication.register 集中登记 World 工厂，各 World 分别注册自身事件、UI 和 Scene。内部执行器负责取消、逆序清理与晚到补偿。见 [代码规范](LayaProject/docs/code-style.md)、[Tyou 对比](LayaProject/docs/architecture-simplification-notes.md)、[World 用法](LayaProject/docs/scene-flow.md) 与 [生命周期及验证记录](LayaProject/docs/world-lifecycle-design.md)。
 
 本轮父类注册调度、World 退出竞态与资源复测的发现和结果见 [框架设计复查](LayaProject/docs/framework-design-review.md)。
+
+[资源、界面与发布验收](LayaProject/docs/quality-gates.md) 包含 PNG/JPG 资源诊断、按需像素比对、可选 UI 组件、浏览器验证及 `release:doctor` 使用方式。

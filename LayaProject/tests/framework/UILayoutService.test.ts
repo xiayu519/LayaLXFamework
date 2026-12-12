@@ -52,6 +52,33 @@ const stage = new FakeStage();
 afterEach(() => vi.unstubAllGlobals());
 
 describe("UILayoutService", () => {
+    it("按宿主裁剪胶囊，内容区整体避让不重复移动 top，也不裁背景", async () => {
+        vi.stubGlobal("Laya", { GWidget: FakeWidget, stage: { width: 800, height: 600 } });
+        const { UILayoutService } = await import("../../src/framework/presentation/ui/UILayoutService");
+        const device = { width: 800, height: 600, safeArea: { x: 20, y: 20, width: 760, height: 550 },
+            topRightAvoidance: { x: 700, y: 20, width: 80, height: 30 } };
+        const layout = new UILayoutService(createPlatform(device));
+        layout.refresh();
+        const left = layout.snapshotForHost({ x: 0, y: 0, width: 400, height: 600 });
+        const right = layout.snapshotForHost({ x: 400, y: 0, width: 400, height: 600 });
+        expect(left.topRightAvoidance).toBeUndefined();
+        expect(left.topSafeArea.y).toBe(20);
+        expect(right.topRightAvoidance).toEqual({ x: 300, y: 20, width: 80, height: 30 });
+        const pane = new FakeWidget(), full = pane.addNamedChild("full", new FakeWidget());
+        const safe = pane.addNamedChild("safeContent", new FakeWidget());
+        const top = safe.addNamedChild("top", sized(new FakeWidget(), 400, 40));
+        layout.applyView(pane as unknown as Laya.GWidget, "fullscreen", false, right, "inset");
+        expect(safe).toMatchObject({ x: 0, y: 58, width: 380, height: 512 });
+        expect(full).toMatchObject({ x: 0, y: 0, width: 400, height: 600 });
+        expect(top).toMatchObject({ y: 0, height: 40, width: 380 });
+        const change = vi.fn();
+        const unsubscribe = layout.subscribe(change);
+        device.topRightAvoidance.x = 680;
+        layout.refresh();
+        expect(change).toHaveBeenCalledTimes(2);
+        unsubscribe();
+    });
+
     it("按 Canvas 强制旋转方向换算非对称裁边，并保持无裁边的全舞台范围",async()=>{
         const {UILayoutService}=await import("../../src/framework/presentation/ui/UILayoutService");
         const device={width:1000,height:500,safeArea:{x:100,y:25,width:800,height:425}};

@@ -84,12 +84,12 @@ async function verifyPressFeedback() {
         }));
     };
     const assert = (value, message) => { if (!value) throw new Error(message); };
-    const waitForRest = async () => {
+    const waitForRest = async (expected = null) => {
         const deadline = performance.now() + 2000;
         while (button.scaleX !== 1 && performance.now() < deadline) {
             await new Promise(requestAnimationFrame);
         }
-        assert(button.scaleX === 1 && button.scaleY === 1 && !button.hitArea,
+        assert(button.scaleX === 1 && button.scaleY === 1 && (button.hitArea ?? null) === expected,
             "松手后必须恢复缩放和原命中规则");
     };
     try {
@@ -106,11 +106,22 @@ async function verifyPressFeedback() {
         await waitForRest();
         assert(clicks === 1, "移出松手误触按钮");
 
+        const area = button.addComponent(lx.ui.components.UIHitArea);
+        area.minWidth = 112;
+        send("mousedown", 151, 100);
+        send("mouseup", 151, 100);
+        await waitForRest(area);
+        assert(clicks === 2, "放大的点击边界在按压反馈中丢失");
+        send("mousedown", 151, 100);
+        area.enabled = false;
+        send("mouseup", 151, 100);
+        await waitForRest();
+        assert(clicks === 2, "禁用后仍命中扩展热区");
         button.grayed = true;
         send("mousedown", 100, 100);
         assert(button.scaleX === 1, "禁用按钮不应触发按压反馈");
         send("mouseup", 100, 100);
-        return { passed: true, edgeClick: true, outsideRelease: true, disabled: true };
+        return { passed: true, edgeClick: true, customHitArea: true, outsideRelease: true, disabled: true };
     } finally {
         button.destroy(true);
     }

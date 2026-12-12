@@ -186,6 +186,7 @@ const load = vi.fn();
 const timer = new FakeTimer();
 const prefabSettings = new Map<string, Partial<UIViewSettings>>();
 vi.stubGlobal("Laya", {
+    Point: class { constructor(public x: number, public y: number) {} },
     EventDispatcher: FakeWidget,
     regClass: () => () => {}, property: () => () => {},
     Sprite: FakeWidget, Script: class { enabled = true; }, UIConfig2: { modalLayerColor: "#00000088" }, GWidget: FakeWidget, GWindow: FakeWindow, GRoot: { inst: groot }, Prefab: FakePrefab,
@@ -222,6 +223,78 @@ afterEach(() => { flushComponentDestruction(); });
 afterAll(() => vi.unstubAllGlobals());
 
 describe("SceneUI", () => {
+    it("仅显式设置的非模态附属层允许下层关闭，内容面板内的空白受保护", async () => {
+        const { router } = createRouter();
+        const scope = router.createSceneUI(new TestView());
+        const modal = router.registerView(configured(popupRoute("panel"), { ownMaskVisual: true }));
+        const overlay = router.registerView(configured(viewRoute("accessory"), {
+            layer: UILayer.Toast, modal: false, passThroughMask: true, openMode: "stack"
+        }));
+        const blocked = router.registerView(configured(viewRoute("block"), { layer: UILayer.System, modal: false, openMode: "stack" }));
+        const panel = await scope.show(modal, "");
+        const other = await scope.show(overlay, "");
+        await scope.show(blocked, "");
+        const click = (x: number) => scope.modalLayer!.event("click", { stageX: x, stageY: 5, stopPropagation() {} });
+        expect(scope.modalLayer!.alpha).toBe(0);
+        click(100);
+        expect(panel.destroyed).toBe(false);
+        scope.close(blocked.id);
+        const content = { activeInHierarchy: true, visible: true, globalToLocal: (pt: Laya.Point) => pt, width: 40, height: 20 };
+        Object.assign(panel.getComponent(UIViewLifecycle)!, { maskContent: content });
+        click(5);
+        expect(panel.destroyed).toBe(false);
+        click(100);
+        expect(panel.destroyed).toBe(true);
+        expect(other.destroyed).toBe(false);
+        router.dispose();
+    });
+    it("隔离临时模态策略，缓存重开时恢复预制体默认值", async () => {
+        const { router } = createRouter();
+        const scope = router.createSceneUI(new TestView());
+        const route = router.registerView(configured(viewRoute("override"), { retention: "hide", modal: false }));
+        const first = await scope.show(route, "", { modal: true, closeOnMaskClick: false });
+        expect(scope.modalLayer?.parent).toBeTruthy();
+        scope.modalLayer!.event("click", { stopPropagation() {} });
+        expect(scope.modalLayer?.parent).toBeTruthy();
+        scope.close(route.id);
+        expect(await scope.show(route, "")).toBe(first);
+        expect(scope.modalLayer?.parent).toBeFalsy();
+        await scope.show(route, "", { modal: true });
+        scope.modalLayer!.event("click", { stopPropagation() {} });
+        expect(scope.modalLayer?.parent).toBeFalsy();
+        router.dispose();
+    });
+
+    it("重用节点后不接收上次的消息和迟到结果，任务失败仍可观察", async () => {
+        const { router } = createRouter();
+        const scope = router.createSceneUI(new TestView());
+        const sessions: UIViewSession[] = [];
+        const route = router.registerView(configured(viewRoute("async", (_, __, session) => {
+            sessions.push(session);
+        }), { retention: "hide" }));
+        const view = await scope.show(route, "");
+        const first = sessions[0], notify = vi.fn(), render = vi.fn();
+        const off = first.listen(view, "change", notify);
+        off();
+        off();
+        first.listen(view, "change", notify);
+        view.event("change", 1);
+        expect(notify).toHaveBeenCalledTimes(1);
+        const late = deferred<string>();
+        const result = first.applyAsync(late.promise, render);
+        scope.close(route.id);
+        await scope.show(route, "");
+        view.event("change", 2);
+        expect(notify).toHaveBeenCalledTimes(1);
+        late.resolve("old");
+        expect(await result).toBe(false);
+        expect(render).not.toHaveBeenCalled();
+        await expect(sessions[1].applyAsync(Promise.reject(Error("load")), render)).rejects.toThrow("load");
+        expect(await sessions[1].applyAsync(Promise.resolve("new"), render)).toBe(true);
+        expect(render).toHaveBeenCalledWith("new");
+        router.dispose();
+    });
+
     it("uses the authored Runtime and component settings without importing its class in the route", async () => {
         class NativeView extends TestView {
             onBind(args: string, session: UIViewSession): void {
@@ -234,14 +307,14 @@ describe("SceneUI", () => {
         expect(load).not.toHaveBeenCalled();
         const view = new NativeView();
         Object.assign(view.getComponent(UIViewLifecycle)!, {
-            layer: UILayer.HUD, openMode: "stack", modal: true, closeOnMaskClick: false, retention: "hide",
+            layer: UILayer.HUD, openMode: "stack", modal: true, closeOnMaskClick: false, retention: "hide", safeContentMode: "inset",
         });
         load.mockResolvedValueOnce(new FakePrefab(() => view));
         const scope = router.createSceneUI(new TestView());
         expect(await scope.show(route, "native-bound")).toBe(view);
         expect(view.value).toBe("native-bound");
         expect(view.zOrder).toBe(UILayer.HUD * 1000);
-        expect(layout.applyView).toHaveBeenCalledWith(view, "fullscreen", false, undefined);
+        expect(layout.applyView).toHaveBeenCalledWith(view, "fullscreen", false, undefined, "inset");
         scope.modalLayer!.event("click", { stopPropagation() {} });
         expect(view.parent).toBe(scope.root);
         scope.close(route.id);
@@ -736,7 +809,7 @@ describe("SceneUI", () => {
         scene.close(route.id);
         layout.applyView.mockClear();
         layout.resize();
-        expect(layout.applyView).toHaveBeenCalledWith(view, "fullscreen", false, undefined);
+        expect(layout.applyView).toHaveBeenCalledWith(view, "fullscreen", false, undefined, undefined);
         scene.dispose();
         layout.applyView.mockClear();
         layout.resize();

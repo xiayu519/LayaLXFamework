@@ -28,6 +28,22 @@ export class LifetimeScope {
         return cleanup;
     }
 
+    /** 可提前解除高频订阅，释放闭包；保留 defer 的原有返回值语义。 */
+    public subscribe(unsubscribe: Cleanup): Cleanup {
+        let active = true;
+        const release = (): void => {
+            if (!active) return;
+            active = false;
+            if (!this.disposedValue) {
+                const index = this.cleanups.indexOf(release);
+                if (index >= 0) this.cleanups.splice(index, 1);
+            }
+            unsubscribe();
+        };
+        this.defer(release);
+        return release;
+    }
+
     public dispose(): void {
         if (this.disposedValue) {
             return;

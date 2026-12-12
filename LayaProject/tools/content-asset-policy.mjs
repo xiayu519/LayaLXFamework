@@ -156,8 +156,9 @@ function validateTexture(path, local, assetType, policy, exceptions, failures, p
             failures.push(`assets/${local}: Spine page texture requires textureType=0, sRGB=true, premultiplyAlpha=false.`);
         }
     } else {
-        if (importer.textureType !== 2) {
-            failures.push(`assets/${local}: 2D texture requires textureType=2.`);
+        const straight = importer.premultiplyAlpha === false && exceptions.straightAlphaSpriteTextures.has(local);
+        if (importer.textureType !== 2 && !(straight && importer.textureType === 0)) {
+            failures.push(`assets/${local}: 2D texture requires textureType=2 or declared straight Alpha Texture2D.`);
         }
         if (importer.sRGB === false && !exceptions.linearTextures.has(local)) {
             failures.push(`assets/${local}: color texture cannot disable sRGB without a linearTextures exception.`);
@@ -356,9 +357,14 @@ function readAtlasPages(path) {
 }
 
 export function readImageDimensions(path) {
-    const buffer = readFileSync(path);
-    if (buffer.length >= 24 && buffer.subarray(1, 4).toString("ascii") === "PNG") {
-        return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+    const header = readImageHeader(readFileSync(path));
+    return header && { width: header.width, height: header.height };
+}
+
+/** 格式与尺寸共用同一个文件头解析器，基础检查不依赖原生解码库。 */
+export function readImageHeader(buffer) {
+    if (buffer.length >= 24 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+        return { format: "png", width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
     }
     if (buffer.length >= 10 && buffer[0] === 0xff && buffer[1] === 0xd8) {
         for (let offset = 2; offset + 9 < buffer.length;) {
@@ -368,7 +374,7 @@ export function readImageDimensions(path) {
             }
             const marker = buffer[offset + 1];
             if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {
-                return { height: buffer.readUInt16BE(offset + 5), width: buffer.readUInt16BE(offset + 7) };
+                return { format: "jpeg", height: buffer.readUInt16BE(offset + 5), width: buffer.readUInt16BE(offset + 7) };
             }
             if (marker === 0xd8 || marker === 0xd9) {
                 offset += 2;
@@ -379,18 +385,18 @@ export function readImageDimensions(path) {
             }
         }
     }
-    if (buffer.length >= 30 && buffer.subarray(0, 4).toString("ascii") === "RIFF"
+    if (buffer.length >= 25 && buffer.subarray(0, 4).toString("ascii") === "RIFF"
         && buffer.subarray(8, 12).toString("ascii") === "WEBP") {
         const kind = buffer.subarray(12, 16).toString("ascii");
-        if (kind === "VP8X") {
-            return { width: buffer.readUIntLE(24, 3) + 1, height: buffer.readUIntLE(27, 3) + 1 };
+        if (buffer.length >= 30 && kind === "VP8X") {
+            return { format: "webp", width: buffer.readUIntLE(24, 3) + 1, height: buffer.readUIntLE(27, 3) + 1 };
         }
-        if (kind === "VP8 " && buffer.subarray(23, 26).equals(Buffer.from([0x9d, 0x01, 0x2a]))) {
-            return { width: buffer.readUInt16LE(26) & 0x3fff, height: buffer.readUInt16LE(28) & 0x3fff };
+        if (buffer.length >= 30 && kind === "VP8 " && buffer.subarray(23, 26).equals(Buffer.from([0x9d, 0x01, 0x2a]))) {
+            return { format: "webp", width: buffer.readUInt16LE(26) & 0x3fff, height: buffer.readUInt16LE(28) & 0x3fff };
         }
         if (kind === "VP8L" && buffer[20] === 0x2f) {
             const bits = buffer.readUInt32LE(21);
-            return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+            return { format: "webp", width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
         }
     }
     return undefined;

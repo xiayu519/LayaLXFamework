@@ -25,6 +25,6 @@ export function analyzeModuleDependencies(
     source: string,
     compilerOptions: ts.CompilerOptions,
     host?: ts.ModuleResolutionHost,
-): { readonly dependencies: readonly ModuleDependency[]; readonly diagnostics: readonly string[] };
+): { readonly sourceFile: ts.SourceFile; readonly dependencies: readonly ModuleDependency[]; readonly diagnostics: readonly string[] };
 
 export function findDependencyCycles(graph: ReadonlyMap<string, readonly string[]>): string[][];

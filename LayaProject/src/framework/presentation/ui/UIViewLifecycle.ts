@@ -6,10 +6,15 @@ const { regClass, property } = Laya;
 
 export interface UIViewSettings {
     readonly layout: UIWindowLayout;
+    /** 默认只避让 top。inset 让整个 safeContent 位于宿主安全区内。 */
+    readonly safeContentMode?: "top-only" | "inset";
     readonly layer: UILayer;
     readonly openMode: "replace" | "stack";
     readonly modal: boolean;
     readonly closeOnMaskClick: boolean;
+    readonly passThroughMask?: boolean;
+    readonly maskScope?: "host" | "stage";
+    readonly ownMaskVisual?: boolean;
     readonly multiplicity: "singleton" | "multiple";
     readonly retention: "hide" | "destroy";
 }
@@ -23,6 +28,13 @@ export class UIViewLifecycle extends Laya.Script {
         ], caption: "窗口布局"
     })
     public layout: UIWindowLayout = "fullscreen";
+    @property({
+        type: String, enumSource: [
+            { name: "仅顶部避让", value: "top-only" }, { name: "整个内容区避让", value: "inset" },
+        ], caption: "全屏安全区", hidden: "data.layout !== 'fullscreen'",
+        tips: "整个内容区避让时，背景仍铺满宿主。子节点使用相对 safeContent 的 Relation。"
+    })
+    public safeContentMode: "top-only" | "inset" = "top-only";
     @property({
         type: Number, enumSource: [
             { name: "背景层（0–999）", value: UILayer.Background }, { name: "页面层（1000–1999）", value: UILayer.Screen },
@@ -43,6 +55,16 @@ export class UIViewLifecycle extends Laya.Script {
     public modal = false;
     @property({ type: Boolean, caption: "点击遮罩关闭" })
     public closeOnMaskClick = true;
+    @property({ type: Laya.Sprite, caption: "遮罩点击保护区域", tips: "指向有效内容面板，面板内部空白不会触发遮罩关闭。" })
+    public maskContent?: Laya.Sprite;
+    @property({ type: Boolean, caption: "非模态时允许下层响应遮罩" })
+    public passThroughMask = false;
+    @property({ type: String, caption: "遮罩范围", enumSource: [
+        { name: "当前宿主", value: "host" }, { name: "舞台投影", value: "stage" },
+    ] })
+    public maskScope: "host" | "stage" = "host";
+    @property({ type: Boolean, caption: "预制体自绘遮罩", tips: "公共遮罩仅阻挡输入，自绘背景应允许点击穿透。" })
+    public ownMaskVisual = false;
     @property({
         type: String, enumSource: [
             { name: "单实例", value: "singleton" }, { name: "多实例", value: "multiple" },
@@ -62,11 +84,13 @@ export class UIViewLifecycle extends Laya.Script {
     /** 只在原生反序列化后读取；仅保留普通配置，不持有预制体或组件。 */
     public settings(): UIViewSettings {
         if (!["fullscreen", "center-popup"].includes(this.layout)
+            || !["top-only", "inset"].includes(this.safeContentMode)
             || !Number.isInteger(this.layer) || this.layer < UILayer.Background || this.layer > UILayer.System
             || !["replace", "stack"].includes(this.openMode)
             || !["singleton", "multiple"].includes(this.multiplicity)
             || !["hide", "destroy"].includes(this.retention)
-            || typeof this.modal !== "boolean" || typeof this.closeOnMaskClick !== "boolean") {
+            || !["host", "stage"].includes(this.maskScope) || typeof this.passThroughMask !== "boolean"
+            || typeof this.ownMaskVisual !== "boolean" || typeof this.modal !== "boolean" || typeof this.closeOnMaskClick !== "boolean") {
             throw new Error("UIViewLifecycle contains invalid prefab window settings.");
         }
         if (this.multiplicity === "multiple" && this.retention === "hide") {
@@ -74,6 +98,10 @@ export class UIViewLifecycle extends Laya.Script {
         }
         return Object.freeze({
             layout: this.layout, layer: this.layer, openMode: this.layout === "center-popup" ? "stack" : this.openMode,
+            ...(this.layout === "fullscreen" && this.safeContentMode === "inset" ? { safeContentMode: this.safeContentMode } : {}),
+            ...(this.passThroughMask ? { passThroughMask: true } : {}),
+            ...(this.maskScope === "stage" ? { maskScope: this.maskScope } : {}),
+            ...(this.ownMaskVisual ? { ownMaskVisual: true } : {}),
             modal: this.modal, closeOnMaskClick: this.closeOnMaskClick, multiplicity: this.multiplicity,
             retention: this.retention
         });

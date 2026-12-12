@@ -8,7 +8,7 @@
 
 `GRoot.inst` 承载应用 lx.ui 的原生 GWindow，由 ui2 管理 modal 和显示顺序。场景的页面、HUD 和弹窗都挂在 `.ls` 声明的 uiRoot，和 Area2D 并列；不为每个场景创建 GRoot，也不改引擎默认 Root。`UILayoutService` 随 runtime 启停，监听 Stage resize，并从 `PlatformService.viewport` 读取平台窗口、安全区和顶部宿主占用区域；安全区只在界面骨架内应用一次，uiRoot 不重复扣除。
 
-默认平台选择规则：存在微信小游戏 `wx` API 时使用 `WeChatMiniGamePlatformService`，否则使用 `WebPlatformService`。微信实现优先读取 `wx.getWindowInfo()`，并通过 `wx.getMenuButtonBoundingClientRect()` 取得右上角胶囊；Web 实现读取 CSS `env(safe-area-inset-*)`。平台返回的是宿主窗口坐标，布局服务统一换算为 Laya Stage 逻辑坐标。
+平台工厂依据引擎标识和宿主能力选择 Web、微信或其他已支持的小游戏。平台适配器提供可用的安全区及右上角占用区域。布局服务转换到 Stage 逻辑坐标，`snapshotForHost` 再裁剪到宿主局部坐标。局部宿主与胶囊横向无交集时保留自己的安全区。胶囊横移也会触发布局订阅。
 
 ## 所有窗口的 `.lh` 约定
 
@@ -25,19 +25,21 @@ Root
 ```
 
 - `Root/full`：铺满当前屏幕，适合背景、自定义遮罩和边缘特效。
-- `safeContent`：铺满运行时舞台，作为 `top/full/mid/bottom` 的结构容器；自身不应用安全区位移。
+- `safeContent`：默认铺满运行时舞台，作为 `top/full/mid/bottom` 的结构容器；自身不应用安全区位移。
 - `top`：保持自身设计高度、横向铺满，并移动到刘海和微信胶囊下方。
 - `safeContent/full`：保持 `.lh` 中声明的位置、尺寸和缩放；需要随舞台尺寸变化时由源资产 Relation 明确声明。
 - `mid`：fullscreen 下保持 `.lh` 中声明的位置、尺寸和缩放；center-popup 下在 `topSafeArea` 内等比适配和居中。
 - `bottom`：保持 `.lh` 中声明的位置、尺寸和缩放；需要贴舞台底部时由源资产 Relation 明确声明。
 
-空 top/bottom 的设计高度固定为 0；其他空槽位仍保留，空容器使用 mouseThrough 避免拦截输入。只有 top 自动读取安全区；center-popup 的 mid 参与布局与开合动画。槽位内部的按钮、文本和列表使用 ui2 Relation 表达自身的响应式需求。
+空 top/bottom 的设计高度固定为 0；其他空槽位仍保留，空容器使用 mouseThrough 避免拦截输入。默认只有 top 自动读取安全区；center-popup 的 mid 参与布局与开合动画。槽位内部的按钮、文本和列表使用 ui2 Relation 表达自身的响应式需求。
 
 两个 full 是固定的不同槽位，不能同时导出为同一 Runtime 的同名字段；需要脚本引用时用 `backgroundFull/contentFull` 原生属性引用，或者由独立 Runtime 管理各自作用域。
 
 所有挂载 `UIViewLifecycle` 的 `.lh` 都由 `validate:assets` 检查上述完整顺序。对应 Runtime 不得运行时创建固定显示节点、直接写静态节点 `x/y` 或调用 `pos()`；固定结构和位置必须回到源资产。动态列表使用 GList 模板，动画使用 Tween，特效使用独立 Prefab，不把动态内容误写成固定窗口骨架。
 
-全屏背景和内容层分开：背景可以延伸到异形屏边缘，微信胶囊只改变 `top` 的起点，`full`、`mid` 和 `bottom` 不因平台安全区重排。需要整体限制在安全区的独立窗口使用 `safe-screen`；需要安全区内居中的弹窗使用 `center-popup`。
+场景全屏页可在 `UIViewLifecycle.safeContentMode` 选择 `inset`。此时 Root/full 仍铺满宿主，safeContent 取 topSafeArea，top 使用局部原点，内部标题、列表和底栏随 Relation 适配。无需再次减去顶部高度。弹窗继续使用居中策略。
+
+默认 `top-only` 允许背景延伸到异形屏边缘，胶囊只改变 `top` 的起点，`full`、`mid` 和 `bottom` 不因平台安全区重排。需要整体限制在安全区的独立窗口使用 `safe-screen`；需要安全区内居中的弹窗使用 `center-popup`。
 
 `.lh` 必须拥有一个用于编辑器排版的设计宽高，但这个数值只属于该资源的创作画布。`fullscreen` 按运行时 Stage 调整原生页面、窗口 Pane、Root/full、safeContent 和 top；`safe-screen` 调整整个 Pane。内置界面的创作尺寸不限制下游设计分辨率。
 

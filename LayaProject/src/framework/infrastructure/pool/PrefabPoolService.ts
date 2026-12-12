@@ -174,6 +174,21 @@ export class PrefabPoolService {
         Laya.Pool.recover(pool.sign, node);
     }
 
+    /** 内存压力下仅回收空闲实例。正在使用和等待加载的实例保留。 */
+    public trimIdle(): void {
+        this.requireActive();
+        const errors: unknown[] = [];
+        for (const pool of [...this.pools.values()]) {
+            try {
+                this.destroyIdle(pool);
+                this.throwCleanupErrors(pool);
+            } catch (error) {
+                errors.push(error);
+            }
+        }
+        if (errors.length) throw new PrefabPoolCleanupError(errors);
+    }
+
     public drain(id: string): void {
         this.requireActive();
         const pool = this.requirePool(id);

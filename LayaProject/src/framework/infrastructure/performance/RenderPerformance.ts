@@ -1,3 +1,5 @@
+import { FrameSampler, type FrameSampleOptions } from "./FrameSampler";
+
 export interface RenderSnapshot {
     readonly drawCalls2D: number;
     readonly drawCalls: number;
@@ -26,6 +28,23 @@ export class RenderBudgetError extends Error {
 }
 
 export class RenderPerformance {
+    private readonly samplers = new Set<FrameSampler>();
+    private stopped = false;
+
+    public sampleFrames(options: FrameSampleOptions = {}): FrameSampler {
+        if (this.stopped) throw new Error("Render performance has stopped.");
+        const sampler = new FrameSampler(options, () => this.samplers.delete(sampler));
+        this.samplers.add(sampler);
+        return sampler;
+    }
+
+    public get activeSamples(): number { return this.samplers.size; }
+
+    public dispose(): void {
+        this.stopped = true;
+        for (const sampler of this.samplers) sampler.stop();
+    }
+
     public capture(): RenderSnapshot {
         const stats = Laya.LayaGL.statAgent;
         return Object.freeze({

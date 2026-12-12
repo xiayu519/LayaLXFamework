@@ -30,6 +30,8 @@ export interface UILayoutSnapshot {
     readonly safeArea: UILayoutRect;
     /** 从宿主顶部保留 UI 的下方开始，例如微信菜单胶囊下方。 */
     readonly topSafeArea: UILayoutRect;
+    /** 转换到当前宿主坐标的真实保留区域。不含额外留白。 */
+    readonly topRightAvoidance?: UILayoutRect;
 }
 
 export const UI_LAYOUT_NODE_NAMES = Object.freeze({
@@ -104,9 +106,17 @@ export class UILayoutService {
             const bottom = clamp(area.y + area.height - host.y, y, host.height);
             return freezeRect(x, y, right - x, bottom - y);
         };
+        const avoidance = this.currentValue.topRightAvoidance;
+        const clipped = avoidance && clip(avoidance);
+        const blocked = clipped && clipped.width > 0 && clipped.height > 0 ? clipped : undefined;
+        const safeArea = clip(this.currentValue.safeArea);
         return Object.freeze({
             viewport: freezeRect(0, 0, host.width, host.height),
-            safeArea: clip(this.currentValue.safeArea), topSafeArea: clip(this.currentValue.topSafeArea)
+            safeArea,
+            // 仅避让与宿主横向相交的区域，保留紧靠胶囊下方的间距。
+            topSafeArea: avoidance && !intersectsHorizontally(avoidance, host)
+                ? safeArea : clip(this.currentValue.topSafeArea),
+            ...(blocked ? { topRightAvoidance: blocked } : {}),
         });
     }
 
@@ -151,7 +161,7 @@ export class UILayoutService {
 
     /** 直接在场景的屏幕空间 uiRoot 下布局原生 Runtime 预制体。 */
     public applyView(pane: Laya.GWidget, mode: UIWindowLayout = "fullscreen", inWindow = false,
-        hostLayout?: UILayoutSnapshot): void {
+        hostLayout?: UILayoutSnapshot, safeContentMode: "top-only" | "inset" = "top-only"): void {
         this.refresh();
         const layout = hostLayout ?? this.currentValue;
         if (layout.viewport.width <= 0 || layout.viewport.height <= 0) {
@@ -164,7 +174,7 @@ export class UILayoutService {
             pane.y = target.y;
         }
         if (mode === "fullscreen" || mode === "center-popup") {
-            this.applyFullScreenShell(pane, layout);
+            this.applyFullScreenShell(pane, layout, mode === "fullscreen" && safeContentMode === "inset");
         }
         if (mode === "center-popup") {
             const full = childWidget(pane, UI_LAYOUT_NODE_NAMES.full);
@@ -187,7 +197,7 @@ export class UILayoutService {
         }
     }
 
-    private applyFullScreenShell(pane: Laya.GWidget, layout: UILayoutSnapshot): void {
+    private applyFullScreenShell(pane: Laya.GWidget, layout: UILayoutSnapshot, inset: boolean): void {
         const full = childWidget(pane, UI_LAYOUT_NODE_NAMES.full);
         if (full) {
             setRect(full, layout.viewport);
@@ -196,15 +206,14 @@ export class UILayoutService {
         if (!safe) {
             return;
         }
-        // 全屏界面保持设计舞台坐标；安全区只影响明确声明的 top 槽位。
-        // full、mid、bottom 由源资产决定位置，不能因刘海或小游戏胶囊整体重排。
-        setRect(safe, layout.viewport);
+        // 仅修改显式槽位，子节点由 IDE Relation 处理。inset 下 top 使用内容区局部原点。
+        setRect(safe, inset ? layout.topSafeArea : layout.viewport);
         const top = childWidget(safe, UI_LAYOUT_NODE_NAMES.top);
         if (top) {
             const size = this.captureSize(top);
             setRect(top, freezeRect(
-                layout.topSafeArea.x,
-                layout.topSafeArea.y,
+                inset ? 0 : layout.topSafeArea.x,
+                inset ? 0 : layout.topSafeArea.y,
                 layout.topSafeArea.width,
                 Math.min(size.height, layout.topSafeArea.height),
             ));
@@ -257,7 +266,8 @@ function createLayoutSnapshot(
         topY = clamp(avoidance.y + avoidance.height + topAvoidanceGap, safeArea.y, safeArea.y + safeArea.height);
     }
     const topSafeArea = freezeRect(safeArea.x, topY, safeArea.width, safeArea.y + safeArea.height - topY);
-    return Object.freeze({ viewport, safeArea, topSafeArea });
+    return Object.freeze({ viewport, safeArea, topSafeArea,
+        ...(avoidance ? { topRightAvoidance: avoidance } : {}) });
 }
 
 function mapPlatformRect(
@@ -267,7 +277,8 @@ function mapPlatformRect(
     viewport: UILayoutRect,
     rotation: number,
 ): UILayoutRect | undefined {
-    if (!source || platformWidth <= 0 || platformHeight <= 0) {
+    if (!source || ![platformWidth, platformHeight, source.width, source.height].every(value => Number.isFinite(value) && value > 0)
+        || !Number.isFinite(source.x) || !Number.isFinite(source.y)) {
         return undefined;
     }
     const x0=source.x/platformWidth,x1=(source.x+source.width)/platformWidth;
@@ -278,7 +289,7 @@ function mapPlatformRect(
     const top = clamp(bounds[1] * viewport.height, 0, viewport.height);
     const right = clamp(bounds[2] * viewport.width, left, viewport.width);
     const bottom = clamp(bounds[3] * viewport.height, top, viewport.height);
-    return freezeRect(left, top, right - left, bottom - top);
+    return right > left && bottom > top ? freezeRect(left, top, right - left, bottom - top) : undefined;
 }
 
 function centeredRect(area: UILayoutRect, width: number, height: number): UILayoutRect {
@@ -327,7 +338,8 @@ function intersectsHorizontally(left: UILayoutRect, right: UILayoutRect): boolea
 function sameLayout(left: UILayoutSnapshot, right: UILayoutSnapshot): boolean {
     return sameRect(left.viewport, right.viewport)
         && sameRect(left.safeArea, right.safeArea)
-        && sameRect(left.topSafeArea, right.topSafeArea);
+        && sameRect(left.topSafeArea, right.topSafeArea)
+        && sameRect(left.topRightAvoidance ?? EMPTY_RECT, right.topRightAvoidance ?? EMPTY_RECT);
 }
 
 function sameRect(left: UILayoutRect, right: UILayoutRect): boolean {

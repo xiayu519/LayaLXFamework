@@ -1,8 +1,10 @@
+import { RuntimeDiagnostics } from "./application/diagnostics/RuntimeDiagnostics";
+import { RewardedVideoService } from "./application/RewardedVideoService";
 import { TablesRegistry } from "./application/config/TablesRegistry";
 import { logger } from "./application/diagnostics/Logger";
 import { DataRegistry } from "./application/data/DataRegistry";
 import { WorldRegistry } from "./application/world/WorldRegistry";
-import { LifetimeScope } from "./application/lifecycle/LifetimeScope";
+import { LifetimeCleanupError, LifetimeScope } from "./application/lifecycle/LifetimeScope";
 import { SceneRegistry } from "./presentation/scene/SceneRegistry";
 import { AudioService } from "./infrastructure/audio/AudioService";
 import { WechatAudioCompatibility } from "./infrastructure/audio/WechatAudioCompatibility";
@@ -42,6 +44,9 @@ export { FrameworkEvent } from "./bootstrap/FrameworkEvent";
 /** 框架根对象；统一持有各模块，并在 Laya 就绪后集中初始化。 */
 class Lx {
     public readonly logger = logger;
+    private trace = new RuntimeDiagnostics();
+    /** 即使首个服务创建失败，仍可读取本轮启动历史。 */
+    public get diagnostics(): RuntimeDiagnostics { return this.trace; }
     public events!: Laya.EventDispatcher;
     public tables!: TablesRegistry;
     public data!: DataRegistry;
@@ -55,6 +60,7 @@ class Lx {
     public storageDriver!: StorageDriver;
     public platform!: PlatformService;
     public purchase!: PurchaseModule;
+    public rewardedVideo!: RewardedVideoService;
     public http!: HttpTransport;
     public redDots!: RedDotStore;
     public ui!: UIRouter;
@@ -94,6 +100,8 @@ class Lx {
         if (this.stopping && (!this.stopCompleted || !this.isClean())) {
             return Promise.reject(new Error("Framework cleanup remains incomplete; initialization cannot restart."));
         }
+        this.trace = new RuntimeDiagnostics();
+        this.trace.mark("initializing");
         this.stopping = false;
         this.stopCompleted = false;
         this.stopTask = undefined;
@@ -119,9 +127,11 @@ class Lx {
 
             this.cleanup = new ResourceCleanup([
                 { name: "worlds", stop: () => this.worlds?.dispose(), drain: async () => { await this.worlds?.waitForPendingLoads(); } },
+                { name: "rewarded-video", stop: () => this.rewardedVideo?.dispose() },
                 { name: "purchase", stop: () => this.stopPurchase() },
                 { name: "scenes", stop: () => this.scenes?.dispose(), drain: async () => { await this.scenes?.waitForPendingLoads(); } },
                 { name: "ui", stop: () => this.ui?.dispose(), drain: async () => { await this.ui?.waitForPendingLoads(); }, retry: () => this.ui?.dispose() },
+                { name: "frame-sampling", stop: () => this.performance?.dispose() },
                 { name: "pool", stop: () => this.pool?.dispose(), drain: async () => { await this.pool?.waitForPendingLoads(); }, retry: () => this.pool?.dispose() },
                 { name: "audio", stop: () => this.audio?.dispose() },
                 { name: "config", stop: () => this.config?.dispose(), drain: async () => { await this.config?.waitForPendingLoads(); } },
@@ -137,6 +147,8 @@ class Lx {
             this.events.on(FrameworkEvent.STOPPING, this, this.onStopping);
             this.platform = application.platform ?? createDefaultPlatformService();
             this.configureLogStyle();
+            this.rewardedVideo = new RewardedVideoService(this.platform.rewardedVideo,
+                application.rewardedVideoTimeoutMs, Laya.LayaEnv?.isPreview === true);
             this.tables = new TablesRegistry();
             this.data = new DataRegistry(application.data);
             this.worlds = new WorldRegistry(context => new WorldScope(context, this), () => this.ready);
@@ -186,22 +198,33 @@ class Lx {
                 { name: "initial-synchronization", start: context => this.synchronize(application.synchronization, context!.signal), stop() {} },
                 // 关闭时先退出子 World，再清理全局游戏模型与资源。
                 { name: "worlds", start() {}, stop: () => this.worlds.dispose() },
-            ], application.lifecycle);
+            ], {
+                ...application.lifecycle,
+                onProgress: progress => {
+                    this.trace.progress(progress);
+                    application.lifecycle?.onProgress?.(progress);
+                },
+            });
 
             RedDotBinding.setDefaultStore(this.redDots);
             await this.bootstrap.start();
             if (!this.ready) {
                 throw new Error("Framework initialization was stopped.");
             }
+            this.trace.mark("ready");
             this.events.event(FrameworkEvent.READY);
             // 监听器可能同步请求关闭；此时不能继续进入初始 World。
             if (!this.ready) {
                 throw new Error("Framework initialization was stopped.");
             }
             if (application.initialWorld) {
+                this.trace.mark("entering-world");
                 await this.worlds.enter(application.initialWorld);
             }
+            if (!this.ready) throw new Error("Framework initialization was stopped.");
+            this.trace.mark("started");
         } catch (error) {
+            this.trace.mark("startup-failed", error);
             try {
                 await this.stop();
             } catch (cleanupError) {
@@ -218,6 +241,7 @@ class Lx {
         if (!this.initTask && !this.bootstrap) {
             return Promise.resolve();
         }
+        this.trace.mark("stopping");
         this.stopping = true;
         const errors: unknown[] = [];
         this.stopTask = Promise.resolve().then(async () => {
@@ -239,6 +263,9 @@ class Lx {
             if (errors.length > 1) {
                 throw Object.assign(new Error("Framework stopping failed."), { errors });
             }
+        }).then(() => this.trace.mark("stopped"), error => {
+            this.trace.mark("stop-failed", error);
+            throw error;
         }).finally(() => { this.stopCompleted = true; });
         // 先保存共享任务，关闭通知中的重入调用复用同一任务。
         try {
@@ -249,6 +276,7 @@ class Lx {
         }
         // 通知后立即使子 World 失效；具体事件、UI 和 Scene 仍按各 World 的登记清理。
         void this.worlds?.dispose().catch(() => {});
+        this.rewardedVideo?.dispose();
         this.purchase?.suspend();
         return this.stopTask;
     }
@@ -261,15 +289,31 @@ class Lx {
         logger.log("[LX] FRAMEWORK STOPPING");
     }
 
+    /** 降低空闲内存占用，不强制卸载共享纹理、执行 GC 或影响正在使用的对象。 */
+    public trimMemory(): void {
+        if (!this.ready) throw new Error("Framework is not running.");
+        const errors: unknown[] = [];
+        try { this.ui.releaseSceneCaches(); } catch (error) { errors.push(error); }
+        try { this.pool.trimIdle(); } catch (error) { errors.push(error); }
+        if (errors.length) {
+            const failure = new LifetimeCleanupError(errors);
+            this.trace.mark("trim-failed", failure);
+            throw failure;
+        }
+        this.trace.mark("trim");
+    }
+
     public snapshot() {
         if (!this.bootstrap || !this.cleanup) {
             throw new Error("Framework has not initialized.");
         }
         return {
+            diagnostics: this.trace.snapshot(),
             synchronization: { ...this.synchronization }, bootstrap: this.bootstrap.snapshot(),
             ui: this.ui.snapshot(), scenes: this.scenes.snapshot(), worlds: this.worlds.snapshot(),
             pools: this.pool.snapshot(), config: this.config.snapshot(),
             purchase: this.purchase.snapshot(),
+            rewardedVideo: { supported: this.rewardedVideo.supported, busy: this.rewardedVideo.busy },
             pendingCleanup: this.cleanup.pendingCleanup, gc: this.cleanup.gc,
         };
     }

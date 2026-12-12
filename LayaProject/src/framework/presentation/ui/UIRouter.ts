@@ -1,3 +1,4 @@
+import { LifetimeCleanupError } from "../../application/lifecycle/LifetimeScope";
 import {
     BaseGameWindow,
     type WindowLifecycleObserver,
@@ -7,6 +8,10 @@ import { applyLayerOrder } from "./UILayerOrder";
 import { TipQueue, type TipQueueSnapshot } from "./TipQueue";
 import { awaitBinding, BindingCancelledError } from "../../application/ui/AsyncBindingGuard";
 import { UIRequestTracker, type UIRequest, type UIRequestInfo } from "./UIRequestTracker";
+import { UIHitArea } from "./UIHitArea";
+import { UIBackgroundFitter } from "./UIBackgroundFitter";
+import { UITextEffects } from "./UITextEffects";
+import { insideMaskContent } from "./UIMaskPolicy";
 import { syncModalOrder } from "./UIModalOrder";
 import {
     destroyManagedWindow, getWindowCleanupDiagnostic,
@@ -37,6 +42,8 @@ export interface UIRoute<TArgs> {
     readonly modal?: boolean;
     /** center-popup 默认为 true；要求窗口为模态、处于最上层且可交互。 */
     readonly closeOnMaskClick?: boolean;
+    readonly passThroughMask?: boolean;
+    maskContent?(window: BaseGameWindow<TArgs>): Laya.Sprite | undefined;
     /** Popup 路由默认使用 center-popup，其他层默认使用 fullscreen。 */
     readonly layout?: UIWindowLayout;
     readonly multiplicity: UIWindowMultiplicity;
@@ -93,6 +100,7 @@ interface UIRouterOptions {
 }
 
 export class UIRouter implements WindowLifecycleObserver {
+    public readonly components = Object.freeze({ UIHitArea, UIBackgroundFitter, UITextEffects });
     private readonly routes = new Map<string, UnknownRoute>();
     private readonly viewRoutes = new UIViewRegistry();
     private readonly scenes = new Set<SceneUI>();
@@ -284,6 +292,16 @@ export class UIRouter implements WindowLifecycleObserver {
             .filter((record) => layer === undefined || resolveLayer(record.route) === layer)
             .map(toWindowInfo)
             .sort((left, right) => left.layer - right.layer || compareVisibleWindows(left, right));
+    }
+
+    /** 仅清理所有场景的隐藏缓存，展示中、关闭动画中和绑定中的实例继续由原 owner 管理。 */
+    public releaseSceneCaches(): void {
+        const errors: unknown[] = [];
+        for (const scene of [...this.scenes]) {
+            if (scene.isDisposed) continue;
+            try { scene.releaseCached(); } catch (error) { errors.push(error); }
+        }
+        if (errors.length) throw new LifetimeCleanupError(errors);
     }
 
     public snapshot(): UIRouterSnapshot {
@@ -615,10 +633,12 @@ export class UIRouter implements WindowLifecycleObserver {
 
     private onMaskClick(event: Laya.Event): void {
         const root = Laya.GRoot.inst;
-        const top = Array.from(root.children).reverse().find(child => child instanceof Laya.GWindow);
+        const top = Array.from(root.children).reverse().find(child => child instanceof Laya.GWindow
+            && (child.modal || !this.records.get(child as UnknownWindow)?.route.passThroughMask));
         const record = top && this.records.get(top as UnknownWindow);
         if (!record || this.disposed || !record.window.modal || !record.window.mouseEnabled
-            || record.window.isPopupHiding || !root.modalLayer.parent) {
+            || record.window.isPopupHiding || !root.modalLayer.parent
+            || insideMaskContent(record.route.maskContent?.(record.window), event)) {
             return;
         }
         if (!(record.route.closeOnMaskClick ?? resolveWindowLayout(record.route) === "center-popup")) {

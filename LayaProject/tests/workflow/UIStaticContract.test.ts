@@ -1,3 +1,4 @@
+import { inspectUISyntax } from "../../tools/ui-syntax.mjs";
 import { describe, expect, it } from "vitest";
 import { collectStaticUIRuntimeFailures,
     collectStaticUIViewAssetFailures } from "../../tools/ui-static-contract.mjs";
@@ -96,4 +97,17 @@ describe("static UI authoring contract", () => {
             /* this.panel.pos(1, 2); */
         `)).toEqual([]);
     });
+});
+
+it("AST 区分注释、单点动态装饰和固定 UI，不允许整文件放行", () => {
+    const dynamic = "const fx = /* @ui-dynamic decoration generated edge */ new Laya.GImage();";
+    const errors = inspectUISyntax([
+        "// new Laya.GButton();", dynamic,
+        "const x = new Laya['GButton']();",
+        "const y = /* @ui-dynamic decoration generated edge */ new Laya.GButton();"
+    ].join("\n"));
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toMatch(/^3:11 .*GButton/);
+    expect(collectStaticUIRuntimeFailures(dynamic)).toHaveLength(1);
+    expect(collectStaticUIRuntimeFailures("this.panel['x']++; this.panel['pos'](1,2)")).toHaveLength(2);
 });

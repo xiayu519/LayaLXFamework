@@ -28,6 +28,7 @@ export interface Mp3Info {
 }
 
 export function validateContentAssetProject(projectRoot: string): ContentAssetValidationResult;
+export function readImageHeader(buffer: Buffer): (ImageDimensions & { format: "png" | "jpeg" | "webp" }) | undefined;
 export function readImageDimensions(path: string): ImageDimensions | undefined;
 export function readWavInfo(path: string): WavInfo | undefined;
 export function readMp3Info(path: string): Mp3Info | undefined;

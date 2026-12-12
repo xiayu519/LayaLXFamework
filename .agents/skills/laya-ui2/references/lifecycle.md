@@ -17,3 +17,8 @@
 - UI route 的 `.lh` 默认不设置资源 group；窗口销毁后由稳定业务边界调用 `Laya.Scene.gc()`。
 - 模型先落数据再发原生事件；session.bindData 首次同步渲染，后续用 Laya.timer.callLater 合并，暂停取消订阅和待执行刷新，恢复读取当前快照，关闭释放。BaseGameWindow 使用同名 protected 方法，详见 [数据绑定](../../../../LayaProject/docs/ui-data-binding.md)。
 - 红点由业务通过 lx.ui.redDots.set/setMany 更新；session.bindRedDot 或 RedDotBinding 引用已有 badge。GList 复用行先解除旧 key，再绑定新身份；不轮询、不因窗口关闭清空业务数据。
+
+## 本次展示的选择
+
+- 场景 show 可按次覆盖 modal 和 closeOnMaskClick。默认值仍写在预制体，缓存重开恢复默认。不要按节点名、颜色或像素尺寸推断遮罩意图。
+- session.listen 自动解除本次展示的事件监听。session.applyAsync 跟踪 Promise，只有当前展示才同步渲染，迟到成功返回 false，失败仍抛出。模型落地独立于 UI。见[通用运行时](../../../../LayaProject/docs/production-workflow.md)。

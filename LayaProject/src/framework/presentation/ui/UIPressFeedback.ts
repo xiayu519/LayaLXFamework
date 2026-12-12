@@ -43,6 +43,11 @@ export class UIPressFeedback implements AppService {
     public readonly name = "ui-press-feedback";
     private readonly presses = new Map<Laya.GWidget, Press>();
 
+    /** 组件停用时只卸载当前由按压临时包裹的那一份热区。 */
+    public static wraps(active: Laya.IHitArea, area: Laya.IHitArea): boolean {
+        return active instanceof Press && active.originalHitArea === area;
+    }
+
     public start(): void {
         Laya.stage.on(Laya.Event.MOUSE_DOWN, this, this.onDown);
         Laya.stage.on(Laya.Event.BLUR, this, this.clear);

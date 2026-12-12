@@ -21,6 +21,7 @@ export interface ApplicationConfig {
     /** 为使用原生 CLICK 绑定的按钮补充按压反馈。 */
     readonly uiPressFeedback?: boolean;
     readonly purchase?: PurchaseConfig;
+    readonly rewardedVideoTimeoutMs?: number;
     readonly http?: HttpTransport;
     createSceneLoadingPresenter?(ui: UIRouter): SceneLoadingPresenter;
     /** 注册公共 UI、全局模型与规则以及 World 工厂；此处不加载 World。 */

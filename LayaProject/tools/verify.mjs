@@ -1,24 +1,6 @@
 import { spawn } from "node:child_process";
 
-const fastChecks = [
-    "check:project",
-    "typecheck",
-    "test:unit",
-    "check:architecture",
-    "validate:assets",
-    "validate:content-assets",
-    "validate:resource-layout",
-];
-const releaseChecks = [
-    "tables:check",
-    "typecheck",
-    "test",
-    "check:architecture",
-    "check:engine-source",
-    "validate:assets:laya",
-    "validate:content-assets",
-    "validate:resource-layout",
-];
+import { fastChecks, releaseChecks } from "./verification-plan.mjs";
 const profiles = {
     fast: { checks: fastChecks, doctor: false, headless: false },
     release: { checks: releaseChecks, doctor: true, headless: true },

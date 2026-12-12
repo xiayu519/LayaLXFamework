@@ -89,6 +89,10 @@ if (headlessValidation.schemaVersion !== 1
     || typeof headlessValidation.readyConsole !== "string"
     || typeof headlessValidation.uiProbe?.prefabUrl !== "string"
     || typeof headlessValidation.uiProbe?.baseRouteId !== "string"
+    || ["sceneId", "loadingRouteId"].some(name => {
+        const value = headlessValidation.uiProbe?.[name];
+        return value !== undefined && (typeof value !== "string" || !value.trim());
+    })
     || !headlessValidation.uiProbe?.args
     || typeof headlessValidation.uiProbe.args !== "object") {
     errors.push("HeadlessValidation must define the ready marker and a real game UI route/prefab probe.");

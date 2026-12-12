@@ -3,12 +3,12 @@ export async function runFrameworkProbes(validation) {
     const { lx, Laya } = globalThis;
     const ui = lx.ui;
     const root = Laya.GRoot.inst;
-    const base = lx.scenes.get('examples.lobby')?.ui.snapshot().views.find((entry) => entry.routeId === validation.uiProbe.baseRouteId);
+    const base = lx.scenes.get(validation.uiProbe.sceneId)?.ui.snapshot().views.find((entry) => entry.routeId === validation.uiProbe.baseRouteId);
     if (!base) throw new Error("Framework probe requires a native scene page.");
     // 启动流程直接持有进度界面；应用内的 Loading 按需实例化。
-    const loadingWindow = ui.snapshot().managed.find(entry => entry.routeId === "lx.scene-loading")?.window
-        ?? await ui.show("lx.scene-loading", { phase: "ready", scene: 1, resources: 1, overall: 1 });
-    ui.close("lx.scene-loading", loadingWindow);
+    const loadingWindow = ui.snapshot().managed.find(entry => entry.routeId === validation.uiProbe.loadingRouteId)?.window
+        ?? await ui.show(validation.uiProbe.loadingRouteId, { phase: "ready", scene: 1, resources: 1, overall: 1 });
+    ui.close(validation.uiProbe.loadingRouteId, loadingWindow);
     const WindowBase = Object.getPrototypeOf(loadingWindow.constructor);
     const assert = (condition, message) => {
         if (!condition) throw new Error(`Framework probe failed: ${message}`);
@@ -63,6 +63,49 @@ export async function runFrameworkProbes(validation) {
     };
 
     try {
+        const history = lx.diagnostics.snapshot();
+        const readyIndex = history.findIndex(entry => entry.stage === "ready");
+        assert(readyIndex >= 0 && history.findIndex(entry => entry.stage === "started") > readyIndex,
+            "startup trace lost initial world ordering");
+        const sampler = lx.performance.sampleFrames({ capacity: 4, warmupFrames: 1 });
+        for (let index = 0; index < 7; index++) await frame();
+        const timings = sampler.snapshot();
+        sampler.stop();
+        assert(timings?.frames === 4 && timings.p95Ms >= timings.p50Ms && timings.peakMs >= timings.p99Ms
+            && lx.performance.activeSamples === 0, "native frame sample window or cleanup failed");
+
+        // 复用验收配置提供的原生窗口，独立宿主，不读任何业务字段。
+        const host = new Laya.GWidget();
+        root.addChild(host);
+        const scoped = ui.createSceneUI(host);
+        let session;
+        const route = ui.registerView({ id: prefix + "_host", url: validation.uiProbe.prefabUrl,
+            bind: (_view, _args, current) => { session = current; } });
+        try {
+            const pane = await scoped.show(route, {}, { modal: true, closeOnMaskClick: false });
+            const source = new Laya.EventDispatcher();
+            let count = 0;
+            session.listen(source, "sample", () => count++);
+            source.event("sample");
+            scoped.modalLayer.event(Laya.Event.CLICK, { stopPropagation() {} });
+            assert(pane.parent === host && count === 1, "modal override or session listener failed");
+            const bounds = { x: 0, y: 0, width: 320, height: 480 };
+            const inset = { x: 10, y: 50, width: 300, height: 400 };
+            ui.layout.applyView(pane, "fullscreen", false, { viewport: bounds, safeArea: bounds, topSafeArea: inset }, "inset");
+            const content = pane.getChildByName("safeContent");
+            assert(content.y === 50 && content.width === 300 && content.getChildByName("top").y === 0
+                && pane.getChildByName("full").height === 480, "safe content must not move the backdrop");
+            const late = session.applyAsync(Promise.resolve(1), () => count++);
+            session.close();
+            source.event("sample");
+            assert(!await late && count === 1, "late result or event leaked after close");
+            lx.trimMemory();
+            assert(pane.destroyed, "closed scene instance retained after trim");
+        } finally {
+            scoped.dispose();
+            await ui.unregisterView(route);
+            host.destroy();
+        }
         const layout = ui.layout.snapshot();
         const fullBleed = base.view.getChildByName("full");
         const safeContent = base.view.getChildByName("safeContent");
@@ -206,7 +249,7 @@ export async function runFrameworkProbes(validation) {
             "repeat cycle left pending UI work");
         assert(before.managed === after.managed && before.children === after.children, "final UI/root counts drifted");
         return {
-            responsiveLayout: true, bindingIsolation: true, bindingCancellation: true, modalOrdering: true,
+            timings, startupTrace: true, sceneSession: true, responsiveLayout: true, bindingIsolation: true, bindingCancellation: true, modalOrdering: true,
             repeatCycles: 100, stableCounts: true, before, after, counts,
         };
     } finally {

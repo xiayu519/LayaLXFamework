@@ -1,3 +1,5 @@
+import type { RewardedVideoDriver } from "../domain/RewardedVideo";
+
 export interface PlatformRect {
     readonly x: number;
     readonly y: number;
@@ -20,6 +22,8 @@ export interface PlatformService {
     readonly kind: "web" | "mini-game" | "native";
     readonly miniGameHost?: "wx" | "tt" | "qq" | "swan" | "my";
     readonly viewport: PlatformViewport;
+    /** 按宿主注入。未配置时明确返回 unsupported。 */
+    readonly rewardedVideo?: RewardedVideoDriver;
     start(): void | Promise<void>;
     stop(): void | Promise<void>;
     nowMs(): number;

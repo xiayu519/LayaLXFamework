@@ -1,3 +1,4 @@
+import { inspectUISyntax } from "./ui-syntax.mjs";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -173,9 +174,7 @@ for (const file of sourceFiles) {
     }
     dependencyGraph.set(resolve(file), dependencies);
 
-    if (/new\s+Laya\.(?:GWidget|GTextField|GButton|GImage|Label|Image)\b/.test(source)) {
-        failures.push(`${localPath(file)}: fixed UI nodes must come from .ls/.lh assets.`);
-    }
+    for (const failure of inspectUISyntax(analysis.sourceFile)) failures.push(localPath(file) + ":" + failure);
     if (/\b(?:Event|Timer|Tween|Pool|Loader|LocalStorage)Manager\b/.test(source)) {
         failures.push(`${localPath(file)}: duplicates a Laya built-in manager.`);
     }
